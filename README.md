@@ -14,12 +14,6 @@ Octomerge talks to connectors through an open protocol, the
 anyone can build another, for these agents or any other
 ([Build your own connector](#build-your-own-connector)).
 
-Claude Code, Codex and Antigravity are made by Anthropic, OpenAI and Google,
-which aren't affiliated with Otti Connect or Octomerge and don't endorse them.
-Each agent's own terms apply when you use it through Otti Connect, and
-[TERMS.md](TERMS.md) records what they allow. You choose which agents you use,
-and you're responsible for following their terms.
-
 ## Run it
 
 You need [Node.js](https://nodejs.org) 18 or later, with npm, on macOS or
@@ -148,24 +142,7 @@ relays a sign-in code: you run each agent's own sign-in yourself.
 - One person's agents serve that person's chats only: Otti Connect has no way
   to share or pool accounts.
 
-## Terms
-
-Each agent's maker decides how it may be used through another product, and
-those rules change. [TERMS.md](TERMS.md) records what they say today, with
-sources, what Otti Connect does to stay within them, and what is still
-unclear. In short:
-
-- **Claude Code:** sign in with `claude auth login`, through Anthropic's own
-  flow. Anthropic asks products built on the Agent SDK to use API keys;
-  whether a Claude plan sign-in is allowed here is unclear.
-- **Codex:** sign in with `codex login`. Nothing known restricts driving your
-  own Codex this way.
-- **Antigravity:** sign in with `agy acp --login`. A Google employee has said
-  the unmodified program is fine in clients such as T3 Code; Google's forum
-  says other agents handing it tasks on a personal sign-in is not. Use it in
-  chats you drive yourself.
-
-Corrections are welcome: open an issue or a pull request with the source.
+[HOW-IT-RUNS.md](HOW-IT-RUNS.md) has these facts on one page, agent by agent.
 
 ## Commands
 
@@ -270,7 +247,7 @@ start, feed and stop turns, and `output` at byte offsets.
 | `PROTOCOL.md`, `src/protocol.ts` | The Octomerge connector protocol, version 1 |
 | `src/host-api.ts` | The agent host API's types, version 1 |
 | `src/versions.ts` | The agents' pinned versions, and Antigravity's archives with their SHA-512 (a file without imports) |
-| `TERMS.md` | What each agent's terms allow, with sources |
+| `HOW-IT-RUNS.md` | How Otti Connect runs each agent: unmodified, on your own sign-in |
 | `src/main.ts` | The commands: `start`, `status`, `install`, `logout`, `turn`, `--version` |
 | `src/install.ts` | The installer: the pinned agents into the agents folder |
 | `src/host.ts` | The agent host: registers, polls, runs each turn as an `otti-connect turn` process and uploads its output |
@@ -319,8 +296,8 @@ stamps its version in.
 
 ## License
 
-Apache License 2.0: [LICENSE](LICENSE) and [NOTICE](NOTICE). Claude Code,
-the Claude Agent SDK, Codex and Antigravity's CLI belong to their owners and
-come under their own licenses and terms; Otti Connect doesn't include them,
-and installs each from its maker's own release. Their names appear here only
-to say which agents Otti Connect runs.
+Apache License 2.0: [LICENSE](LICENSE) and [NOTICE](NOTICE). Otti Connect
+doesn't include Claude Code, the Claude Agent SDK, Codex or Antigravity's CLI:
+it installs each from its maker's own release, under its maker's license.
+Claude Code, Codex and Antigravity are trademarks of Anthropic, OpenAI and
+Google, which aren't affiliated with Octomerge.

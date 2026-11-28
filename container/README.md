@@ -81,9 +81,8 @@ keeps them: `docker rm -f otti-connect`, then the same `docker run`.
 Octomerge before it stops. `docker exec otti-connect otti-connect logout`
 signs the machine out of Octomerge and revokes its sign-in.
 
-Run the agents' sign-ins in a terminal of the machine itself (`docker exec`):
-a terminal relayed through a service would pass the agents' sign-in codes
-through it, which Anthropic's terms don't allow a product to do for Claude's.
+Run the agents' sign-ins in a terminal of the machine itself (`docker exec`),
+so their sign-in codes never pass through another service.
 
 `docker exec otti-connect otti-connect --version` names Otti Connect's
 version and the protocol version it speaks.
