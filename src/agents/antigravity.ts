@@ -216,6 +216,33 @@ export const antigravityAgent: AgentFactory = async ({ start, emit, cwd }) => {
   };
   const configOptions = () => [...(start.agent.model ? [`model=${start.agent.model}`] : []), ...(start.agent.effort ? [`thought_level=${start.agent.effort}`] : [])];
 
+  const emitUsage = (usage: Record<string, any> | undefined, fallbackUsed?: unknown) => {
+    const num = (value: unknown) => (typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.floor(value) : undefined);
+    const rawInput = num(usage?.inputTokens);
+    const rawOutput = num(usage?.outputTokens) ?? 0;
+    const thoughtTokens = num(usage?.thoughtTokens) ?? 0;
+    const outputTokens = rawOutput + thoughtTokens;
+    const cacheReadTokens = num(usage?.cachedReadTokens);
+    const cacheWriteTokens = num(usage?.cachedWriteTokens);
+    const totalTokens = num(usage?.totalTokens);
+    // agy's session/prompt usage reports uncached inputTokens separately from cachedReadTokens/cachedWriteTokens
+    // (inputTokens + cachedReadTokens + outputTokens === totalTokens), while UsageEvent.inputTokens is total input
+    // tokens (including cache reads and writes, matching claude.ts). Check totalTokens so an inclusive future agy
+    // payload is not double-counted.
+    const cacheTokens = (cacheReadTokens ?? 0) + (cacheWriteTokens ?? 0);
+    const inputIncludesCache =
+      rawInput !== undefined && cacheTokens > 0 && rawInput >= cacheTokens && totalTokens !== undefined && rawInput + cacheTokens + rawOutput > totalTokens;
+    const inputTokens = rawInput !== undefined ? (inputIncludesCache ? rawInput : rawInput + cacheTokens) : (num(fallbackUsed) ?? 0);
+    if (!inputTokens && !outputTokens) return;
+    emit({
+      type: "usage",
+      inputTokens,
+      outputTokens,
+      ...(cacheReadTokens !== undefined ? { cacheReadTokens } : {}),
+      ...(cacheWriteTokens !== undefined ? { cacheWriteTokens } : {}),
+    });
+  };
+
   function response(message: Record<string, any>) {
     const kind = requests.get(Number(message.id));
     if (!kind) return;
@@ -251,6 +278,7 @@ export const antigravityAgent: AgentFactory = async ({ start, emit, cwd }) => {
         return configure(kind.next);
       case "prompt": {
         turns = Math.max(0, turns - 1);
+        emitUsage(message.result?.usage);
         if (error) return end({ type: "turn_end", stopReason: "error", error: `Antigravity's turn failed: ${error}` });
         if (turns > 0) return;
         // Messages that waited for the turn start the next one.
@@ -290,8 +318,7 @@ export const antigravityAgent: AgentFactory = async ({ start, emit, cwd }) => {
         return;
       }
       case "usage_update": {
-        const used = Number(change.used ?? change.usage?.inputTokens ?? 0) || 0;
-        if (used) emit({ type: "usage", inputTokens: used, outputTokens: Number(change.usage?.outputTokens ?? 0) || 0 });
+        emitUsage(change.usage, change.used);
         return;
       }
       default:
