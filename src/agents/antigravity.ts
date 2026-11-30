@@ -31,7 +31,7 @@ export const AGY_ADDED_ENV = { AGY_CLI_DISABLE_AUTO_UPDATE: "1" };
 const OWN_FILE_TOOLS = "^(run_command|read_file|edit_file|write_file|manage_task|run_workflow|view_file|write_to_file|replace_file_content|multi_replace_file_content|list_dir|find_by_name|grep_search)$";
 
 type Input = { text: string; images: readonly ImageData[] };
-type Request = { kind: "initialize" | "session" | "resume" | "prompt" } | { kind: "config"; next: string[] };
+type Request = { kind: "initialize" | "session" | "resume" | "prompt" } | { kind: "config"; configId: string; value: string; next: string[] };
 
 /** A call of the client's tools as the CLI announces it: the CLI's own calls are reported, not these. */
 const isClientCall = (update: Record<string, any>) => /\bmcp_octomerge_/.test(String(update.title ?? ""));
@@ -212,7 +212,7 @@ export const antigravityAgent: AgentFactory = async ({ start, emit, cwd }) => {
       return prompt();
     }
     const [configId, value] = first.split("=", 2) as [string, string];
-    request("session/set_config_option", { sessionId: session, configId, value }, { kind: "config", next: rest });
+    request("session/set_config_option", { sessionId: session, configId, value }, { kind: "config", configId, value, next: rest });
   };
   const configOptions = () => [...(start.agent.model ? [`model=${start.agent.model}`] : []), ...(start.agent.effort ? [`thought_level=${start.agent.effort}`] : [])];
 
@@ -275,6 +275,9 @@ export const antigravityAgent: AgentFactory = async ({ start, emit, cwd }) => {
         return configure(configOptions());
       }
       case "config":
+        if (error && kind.configId === "model") {
+          return end({ type: "error", code: "agent_failed", message: `Antigravity could not use model ${kind.value}: ${error}` });
+        }
         return configure(kind.next);
       case "prompt": {
         turns = Math.max(0, turns - 1);

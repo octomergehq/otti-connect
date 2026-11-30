@@ -15,30 +15,40 @@ import { AGENT_NAMES, agentCommand, overrideOf, type Program, targetLabel, curre
  * each, whether it can run it, its version, and whether it is signed in, as
  * the agent's own status command says. The agents are Otti Connect's pinned
  * copies (src/install.ts), and it runs only their own commands (`--version`,
- * `claude auth status`, `codex login status`), with the environment a turn
- * gives them (no API keys), and reads none of their files. Their output is
- * read for a version or a yes or no, and never kept: an account's identity
- * never reaches the report.
+ * `claude auth status`, `codex login status`, `agy models`), with the
+ * environment a turn gives them (no API keys), and reads none of their files.
+ * Their output is read for a version, models or a yes or no, and never kept:
+ * an account's identity never reaches the report.
  */
 
 /** How long one of an agent's own commands may take. */
 export const CHECK_TIMEOUT_MS = 5_000;
+/** `agy models` queries Google for the account's available models. */
+export const AGY_MODELS_TIMEOUT_MS = 10_000;
 /** Claude Code's model aliases, which Octomerge offers for it. */
-const CLAUDE_MODELS = ["sonnet", "opus", "haiku"];
+const CLAUDE_MODELS = ["sonnet", "opus"];
+/** Codex models Otti Connect offers for it. */
+const CODEX_MODELS = ["gpt-6.2-sol", "gpt-6.2-astra"];
+/** Effort suffix on `agy models` IDs (e.g. `gemini-4-neon-high` → `gemini-4-neon`). */
+const ANTIGRAVITY_MODEL_EFFORT = /-(?:low|medium|high|xhigh|max)$/;
+/** Antigravity models Otti Connect offers: Carbon and Neon only (`agy models` lists many more). */
+const ANTIGRAVITY_ALLOWED_MODEL = /^gemini-\d+(?:\.\d+)*-(?:carbon|neon)$/;
 
 /** What the installer found at this start: why an agent it couldn't install isn't there. */
-export type ReportContext = { failures?: ReadonlyMap<AgentKind, string> };
+export type ReportContext = { failures?: ReadonlyMap<AgentKind, string>; previous?: readonly AgentReport[] };
 
-type CommandResult = { code: number | null; stdout: string; timedOut: boolean; failed?: string };
+type CommandResult = { code: number | null; stdout: string; stderr: string; timedOut: boolean; failed?: string };
 
 /**
  * Runs one of an agent's commands with no input, in its own process group
  * (so a timeout ends whatever it started), and keeps the first 64 KiB of its
- * standard output.
+ * standard output and 16 KiB of its standard error (for local status checks
+ * only, never forwarded).
  */
 export function runCommand(program: Program, args: string[], env: Record<string, string>, timeoutMs = CHECK_TIMEOUT_MS): Promise<CommandResult> {
   return new Promise((resolve) => {
     let stdout = "";
+    let stderr = "";
     let settled = false;
     const group = process.platform !== "win32";
     const child = spawn(program.file, [...program.args, ...args], { cwd: homedir(), env, stdio: ["ignore", "pipe", "pipe"], detached: group, windowsHide: true });
@@ -57,16 +67,18 @@ export function runCommand(program: Program, args: string[], env: Record<string,
       } catch {
         // It ended meanwhile.
       }
-      finish({ code: null, stdout, timedOut: true });
+      finish({ code: null, stdout, stderr, timedOut: true });
     }, timeoutMs);
     child.stdout?.setEncoding("utf8");
     child.stdout?.on("data", (chunk: string) => {
       if (stdout.length < 65_536) stdout += chunk;
     });
-    // Its errors are its own; nothing of them is kept.
-    child.stderr?.resume();
-    child.on("error", (error: NodeJS.ErrnoException) => finish({ code: null, stdout, timedOut: false, failed: error.code ?? error.message }));
-    child.on("close", (code) => finish({ code, stdout, timedOut: false }));
+    child.stderr?.setEncoding("utf8");
+    child.stderr?.on("data", (chunk: string) => {
+      if (stderr.length < 16_384) stderr += chunk;
+    });
+    child.on("error", (error: NodeJS.ErrnoException) => finish({ code: null, stdout, stderr, timedOut: false, failed: error.code ?? error.message }));
+    child.on("close", (code) => finish({ code, stdout, stderr, timedOut: false }));
   });
 }
 
@@ -88,8 +100,43 @@ function claudeLoggedIn(result: CommandResult): boolean | null {
   }
 }
 
-const unanswered = (command: string, result: CommandResult) =>
-  result.timedOut ? `\`${command}\` didn't answer within ${CHECK_TIMEOUT_MS / 1000} s.` : `\`${command}\` couldn't run${result.failed ? `: ${result.failed}` : ""}.`;
+const unanswered = (command: string, result: CommandResult, timeoutMs = CHECK_TIMEOUT_MS) =>
+  result.timedOut ? `\`${command}\` didn't answer within ${timeoutMs / 1000} s.` : `\`${command}\` couldn't run${result.failed ? `: ${result.failed}` : ""}.`;
+
+function antigravityModelRank(name: string): number {
+  if (/(?:^|-)neon$/i.test(name)) return 0;
+  if (/(?:^|-)carbon$/i.test(name)) return 1;
+  return 2;
+}
+
+/**
+ * Antigravity models parsed from `agy models` (`<id>\t<label>` per line): base
+ * ACP model IDs (without their effort suffix), limited to Carbon and Neon,
+ * ordered Neon before Carbon.
+ */
+export function antigravityModelsOf(stdout: string): string[] {
+  const models: string[] = [];
+  const seen = new Set<string>();
+  for (const line of stdout.split(/\r?\n/)) {
+    const id = line.trim().split(/\s+/)[0]?.toLowerCase();
+    if (!id) continue;
+    const base = id.replace(ANTIGRAVITY_MODEL_EFFORT, "");
+    if (!ANTIGRAVITY_ALLOWED_MODEL.test(base) || seen.has(base)) continue;
+    seen.add(base);
+    models.push(base);
+  }
+  return models.sort((left, right) => antigravityModelRank(left) - antigravityModelRank(right) || left.localeCompare(right));
+}
+
+/** `agy models` exits 0 with available models when signed in, and exits non-zero asking to sign in when signed out. */
+function antigravitySignedIn(result: CommandResult): boolean | null {
+  if (result.timedOut || result.failed) return null;
+  if (result.code === 0) return result.stdout.trim() ? true : null;
+  if (/please sign in|not signed in|sign in to|unauthenticated|authentication required/i.test(`${result.stderr}\n${result.stdout}`)) {
+    return false;
+  }
+  return null;
+}
 
 /** A Linux without a display (a server, a container): a sign-in there can't open a browser. */
 const headless = () => process.platform === "linux" && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY;
@@ -159,6 +206,7 @@ async function codexReport(context: ReportContext): Promise<AgentReport> {
     installed: true,
     ...(versionOf(version.stdout) ? { version: versionOf(version.stdout) } : {}),
     signedIn,
+    models: CODEX_MODELS,
     ...(signedIn === false
       ? { detail: `Not signed in: run \`${agentCommand(kind, headless() ? "login --device-auth" : "login", codex)}\` in a terminal on this agent host, Codex's own sign-in.` }
       : signedIn === null
@@ -171,19 +219,36 @@ async function antigravityReport(context: ReportContext): Promise<AgentReport> {
   const kind: AgentKind = "antigravity";
   const agy = locateAgy();
   if (!agy) return notInstalled(kind, context);
-  const version = await runCommand(agy, ["--version"], agentEnvironment(AGY_REMOVED_ENV, AGY_ADDED_ENV));
+  const env = agentEnvironment(AGY_REMOVED_ENV, AGY_ADDED_ENV);
+  const [version, modelsResult] = await Promise.all([
+    runCommand(agy, ["--version"], env),
+    runCommand(agy, ["models"], env, AGY_MODELS_TIMEOUT_MS),
+  ]);
   if (version.failed) return { kind, installed: false, detail: `Antigravity's CLI is installed in ${agy.path}, but it doesn't run (${version.failed}).` };
-  // agy has no command that says whether it is signed in.
+  const signedIn = antigravitySignedIn(modelsResult);
+  const previousModels = context.previous?.find((agent) => agent.kind === kind && agent.installed)?.models;
+  // On a transient failure (timeout, offline), keep previously reported models so active chats don't lose them.
+  const models = signedIn === true ? antigravityModelsOf(modelsResult.stdout) : signedIn === null ? previousModels : undefined;
   return {
     kind,
     installed: true,
     ...(versionOf(version.stdout) ? { version: versionOf(version.stdout) } : {}),
-    signedIn: null,
-    detail: `Antigravity's CLI has no command that says whether it is signed in: if it isn't, run \`${agentCommand(kind, "acp --login", agy)}\` in a terminal on this agent host, its own sign-in.`,
+    signedIn,
+    ...(models?.length ? { models } : {}),
+    ...(signedIn === false
+      ? { detail: `Not signed in: run \`${agentCommand(kind, "acp --login", agy)}\` in a terminal on this agent host, Antigravity's own sign-in.` }
+      : signedIn === null
+        ? {
+            detail:
+              modelsResult.timedOut || modelsResult.failed
+                ? unanswered("agy models", modelsResult, AGY_MODELS_TIMEOUT_MS)
+                : `\`agy models\` didn't return Antigravity's models: if it isn't signed in, run \`${agentCommand(kind, "acp --login", agy)}\` in a terminal on this agent host, its own sign-in.`,
+          }
+        : {}),
   };
 }
 
-/** The three agents, checked at once: at most CHECK_TIMEOUT_MS. */
+/** The three agents, checked at once: at most AGY_MODELS_TIMEOUT_MS. */
 export async function detectAgents(context: ReportContext = {}): Promise<AgentReport[]> {
   const safe = (kind: AgentKind, check: (context: ReportContext) => Promise<AgentReport>) =>
     check(context).catch((error): AgentReport => ({ kind, installed: false, detail: `Otti Connect couldn't check ${AGENT_LABELS[kind]}: ${String((error as Error)?.message ?? error).slice(0, 300)}` }));

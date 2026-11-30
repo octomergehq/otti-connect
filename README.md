@@ -92,11 +92,15 @@ it:
   registry.npmjs.org) and from Google's release bucket, into a temporary
   folder that it renames into place once the install is complete and
   checked, so a half install is never used.
-- **Updates.** A new version of Otti Connect brings the agent versions tested
-  with it: at its first start it installs those it doesn't have, and removes
-  the versions no longer used. The agents don't update themselves there:
-  Otti Connect turns their own updates off for its copies, and puts back a
-  copy that changed anyway at its next start.
+- **Updates.** Published releases of Otti Connect update themselves
+  automatically when idle (waiting for any running turns to finish before
+  restarting), and refresh any newly pinned agent versions on startup.
+  Pass `--no-auto-update` to turn automatic updates off (`--auto-update` turns
+  them back on; the choice is saved in `~/.otti-connect/updates/settings.json`).
+  In Docker, self-updates are off (`OTTI_CONNECT_NO_AUTO_UPDATE=1`): pull the
+  newer image instead. The agents don't update themselves inside
+  `~/.otti-connect/agents/`: Otti Connect turns their own updates off for its
+  copies, and puts back a copy that changed anyway at its next start.
 - **Your own installs stay as they are.** Otti Connect never runs, changes or
   updates the `claude`, `codex` or `agy` you installed yourself. Both use the
   same sign-ins, which live in your home folder, not in the program.
@@ -166,6 +170,8 @@ cached.)
 | `--config-dir <dir>` | Where the sign-in is kept. Default: `~/.otti-connect` |
 | `--agents-dir <dir>` | Where the agents are installed. Default: `$OTTI_CONNECT_AGENTS_DIR`, else `agents` in the config folder |
 | `--no-open` | Doesn't open the approval page in the browser |
+| `--auto-update` | Enables automatic updates when idle (default for published releases; saved in `<config-dir>/updates/settings.json`) |
+| `--no-auto-update` | Turns automatic updates off (saved for later starts) |
 
 `install` also takes `--platform <os/arch>` (such as `linux/arm64`), which
 installs the agents for another platform without running them, and
@@ -206,8 +212,10 @@ agent inside it, once; the sign-ins stay in its volume.
   one a `--config-dir` of its own.
 - **"Another computer of yours is connected … as <label>".** Start Otti
   Connect with `--label <name>` to give this computer a name of its own.
-- **Antigravity's sign-in shows as unknown.** `agy` has no command that says
-  whether it is signed in. If a turn says it isn't, run `agy acp --login`.
+- **Antigravity's sign-in shows as unknown.** Otti Connect runs `agy models` to
+  check Antigravity's sign-in and discover its Carbon and Neon models. If the
+  request times out or can't reach Google, sign-in shows as unknown; if a turn
+  says it isn't signed in, run `agy acp --login`.
 - **Starting over.** `otti-connect logout` signs the computer out of
   Octomerge; removing `~/.otti-connect` removes the sign-in and the agents,
   and the next start installs them again. The agents' own sign-ins (in
@@ -251,6 +259,7 @@ start, feed and stop turns, and `output` at byte offsets.
 | `src/main.ts` | The commands: `start`, `status`, `install`, `logout`, `turn`, `--version` |
 | `src/install.ts` | The installer: the pinned agents into the agents folder |
 | `src/host.ts` | The agent host: registers, polls, runs each turn as an `otti-connect turn` process and uploads its output |
+| `src/updater.ts` | Automatic updates: thin launcher, SHA-512 tarball verification, private release store and idle restart |
 | `src/signin.ts`, `src/config.ts`, `src/lock.ts` | The device sign-in and logout; `connect.json`; one process per sign-in, one installer at a time |
 | `src/http.ts` | JSON over HTTPS to Octomerge |
 | `src/turn.ts` | One turn: reads the client's lines, starts the agent, writes the events |
@@ -268,6 +277,7 @@ start, feed and stop turns, and `output` at byte offsets.
 | `OTTI_CONNECT_BASE_URL` | The Octomerge to connect to, when `--base-url` doesn't name one |
 | `OTTI_CONNECT_LABEL` | The computer's label, when `--label` doesn't name one |
 | `OTTI_CONNECT_AGENTS_DIR` | Where the agents are installed, when `--agents-dir` doesn't name it |
+| `OTTI_CONNECT_NO_AUTO_UPDATE` | Set to `1` to disable automatic updates without changing saved settings (set in the Docker image) |
 
 For developing and testing Otti Connect, these name other copies of the
 agents; Otti Connect then doesn't install or run its own copy of that agent:

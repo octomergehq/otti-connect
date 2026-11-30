@@ -22,6 +22,7 @@ import { lockHolder, LockError, takeLock } from "./lock";
 import { PROTOCOL_VERSION } from "./protocol";
 import { revokeSignIn } from "./signin";
 import { runTurn } from "./turn";
+import { isUpdateChild, resolveUpdatePolicy, runUpdaterLauncher } from "./updater";
 import { CONNECTOR } from "./util";
 
 /**
@@ -62,6 +63,8 @@ Options:
   --agents-dir <dir>  Where the agents are installed (default: $OTTI_CONNECT_AGENTS_DIR,
                       else agents in the config folder)
   --no-open           Don't open the approval page in a browser
+  --auto-update       Update automatically when idle (default for published releases)
+  --no-auto-update    Turn automatic updates off (saved for later starts)
   -h, --help          Show this help
   -v, --version       Show the version
 
@@ -81,6 +84,7 @@ type Options = {
   configDir: string;
   agentsDir: string;
   open: boolean;
+  autoUpdate?: boolean;
   platform?: Target;
   binDir?: string;
 };
@@ -91,6 +95,7 @@ function parseArgs(args: readonly string[]): Options {
   let command: Command | undefined;
   const values: { baseUrl?: string; label?: string; configDir?: string; agentsDir?: string; platform?: string; binDir?: string } = {};
   let open = true;
+  let autoUpdate: boolean | undefined;
   const names: Record<string, keyof typeof values> = {
     "--base-url": "baseUrl",
     "--label": "label",
@@ -106,6 +111,10 @@ function parseArgs(args: readonly string[]): Options {
     if (arg === "-v" || arg === "--version" || arg === "version") return plain("version");
     if (arg === "--no-open") {
       open = false;
+      continue;
+    }
+    if (arg === "--auto-update" || arg === "--no-auto-update") {
+      autoUpdate = arg === "--auto-update";
       continue;
     }
     const option = /^(--[a-z-]+)(?:=(.*))?$/s.exec(arg);
@@ -137,6 +146,7 @@ function parseArgs(args: readonly string[]): Options {
     configDir,
     agentsDir: values.agentsDir !== undefined ? resolveConfigDir(values.agentsDir) : fromEnv ? resolveConfigDir(fromEnv) : join(configDir, "agents"),
     open,
+    ...(autoUpdate !== undefined ? { autoUpdate } : {}),
     ...(platform ? { platform } : {}),
     ...(values.binDir !== undefined ? { binDir: resolveConfigDir(values.binDir) } : {}),
   };
@@ -175,6 +185,10 @@ async function installStoppable(options: Omit<InstallOptions, "signal" | "say">)
 }
 
 async function start(options: Options): Promise<number> {
+  const policy = resolveUpdatePolicy(options.configDir, options.autoUpdate);
+  if (policy.enabled && !isUpdateChild()) {
+    return runUpdaterLauncher(options.configDir, process.argv.slice(2));
+  }
   const saved = readConnectConfig(options.configDir);
   const baseUrl = baseUrlOf(options, saved?.baseUrl);
   if (saved?.token && saved.baseUrl !== baseUrl)
@@ -184,19 +198,32 @@ async function start(options: Options): Promise<number> {
   const envLabel = process.env.OTTI_CONNECT_LABEL;
   if (!options.label && envLabel && !LABEL_PATTERN.test(envLabel)) throw new UsageError(`OTTI_CONNECT_LABEL=${envLabel} isn't a label: letters, digits, dots, hyphens and underscores.`);
   const label = options.label ?? envLabel ?? saved?.label ?? defaultLabel();
-  takeLock(options.configDir);
-  // A sign-in that can't be saved fails here, before anybody approves a code.
-  if (!saved?.token) assertConfigWritable(options.configDir);
-  say(`Otti Connect ${CONNECTOR.version} on ${process.platform} ${process.arch}, for ${baseUrl}`);
-  // No turn runs yet, so older versions of the agents can go once the new ones are in place.
-  const { outcomes, stopped } = await installStoppable({
-    dir: options.agentsDir,
-    prune: true,
-    intro: `Otti Connect runs the agents at the versions Octomerge tests with it, installed once in ${shellPath(options.agentsDir)}; any you installed yourself stay as they are.`,
-  });
-  if (stopped) return stopped === "SIGINT" ? 130 : 143;
-  const failures = new Map(outcomes.filter((outcome) => outcome.state === "failed").map((outcome) => [outcome.kind, outcome.detail ?? ""] as const));
-  return new AgentHost({ baseUrl, label, configDir: options.configDir, open: options.open, token: saved?.token, hostId: saved?.hostId, failures }).run();
+  const releaseLock = takeLock(options.configDir);
+  try {
+    // A sign-in that can't be saved fails here, before anybody approves a code.
+    if (!saved?.token) assertConfigWritable(options.configDir);
+    say(`Otti Connect ${CONNECTOR.version} on ${process.platform} ${process.arch}, for ${baseUrl}`);
+    // No turn runs yet, so older versions of the agents can go once the new ones are in place.
+    const { outcomes, stopped } = await installStoppable({
+      dir: options.agentsDir,
+      prune: true,
+      intro: `Otti Connect runs the agents at the versions Octomerge tests with it, installed once in ${shellPath(options.agentsDir)}; any you installed yourself stay as they are.`,
+    });
+    if (stopped) return stopped === "SIGINT" ? 130 : 143;
+    const failures = new Map(outcomes.filter((outcome) => outcome.state === "failed").map((outcome) => [outcome.kind, outcome.detail ?? ""] as const));
+    return await new AgentHost({
+      baseUrl,
+      label,
+      configDir: options.configDir,
+      open: options.open,
+      token: saved?.token,
+      hostId: saved?.hostId,
+      failures,
+      autoUpdate: policy.enabled && isUpdateChild(),
+    }).run();
+  } finally {
+    releaseLock();
+  }
 }
 
 async function status(options: Options): Promise<number> {

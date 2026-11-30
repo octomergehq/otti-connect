@@ -6,6 +6,13 @@ import { type AgentReport, HOST_API_PATHS, HOST_API_VERSION, MAX_OUTPUT_CHUNK_BY
 import { answerCode, answerError, type JsonAnswer, requestJson, sleep } from "./http";
 import { type AgentKind, PROTOCOL_VERSION } from "./protocol";
 import { deviceSignIn, revokeSignIn, SignInError } from "./signin";
+import {
+  parseConnectorUpdateRelease,
+  sameConnectorRelease,
+  stageAndActivateRelease,
+  UPDATE_RESTART_EXIT_CODE,
+  UPDATE_RETRY_BACKOFF_MS,
+} from "./updater";
 import { CONNECTOR } from "./util";
 
 /**
@@ -158,6 +165,8 @@ export type HostOptions = {
   hostId?: string;
   /** The agents the installer couldn't install at this start, with why: they are reported so until the next start. */
   failures?: ReadonlyMap<AgentKind, string>;
+  /** Stage and restart into newer Otti Connect releases advertised by the server when idle. */
+  autoUpdate?: boolean;
 };
 
 export class AgentHost {
@@ -188,6 +197,11 @@ export class AgentHost {
   private reachable = true;
   private finished = false;
   private readonly report: ReportContext;
+  private updating = false;
+  private stagedUpdate: { version: string } | null = null;
+  private updateAnnounced = false;
+  private updateInFlight: string | null = null;
+  private readonly failedUpdates = new Map<string, number>();
 
   constructor(private readonly options: HostOptions) {
     this.baseUrl = options.baseUrl;
@@ -218,7 +232,7 @@ export class AgentHost {
       this.agentTimer.unref();
       await this.loop();
       await this.drain();
-      return 0;
+      return this.updating ? UPDATE_RESTART_EXIT_CODE : 0;
     } catch (error) {
       if (!(error instanceof HostStop) && !(error instanceof SignInError)) throw error;
       process.stderr.write(`${CONNECTOR.name}: ${error.message}\n`);
@@ -447,9 +461,62 @@ export class AgentHost {
     }
     const commands = Array.isArray(body.commands) ? body.commands : [];
     for (const command of commands) this.command(command);
+    if (this.options.autoUpdate && !this.stopping && isRecord(body.connectorRelease)) {
+      this.considerUpdate(body.connectorRelease);
+    }
+    if (this.stopping) return;
     // An answer that came back at once and changed nothing (a server that doesn't wait): don't ask again at once.
     const elapsed = Date.now() - started;
     if (elapsed < 1_000 && JSON.stringify(this.progress()) === JSON.stringify(turns)) await sleep(1_000 - elapsed, this.stop.signal);
+  }
+
+  private considerUpdate(raw: Record<string, unknown>): void {
+    const release = parseConnectorUpdateRelease(raw);
+    if (!release) return;
+    if (sameConnectorRelease({ version: CONNECTOR.version, contentDigest: CONNECTOR.contentDigest }, release)) return;
+    if (this.stagedUpdate?.version === release.version) {
+      this.maybeActivateUpdate();
+      return;
+    }
+    if (this.updateInFlight === release.version) return;
+    const retryAfter = this.failedUpdates.get(release.version);
+    if (retryAfter !== undefined && Date.now() < retryAfter) return;
+    this.updateInFlight = release.version;
+    this.log(`Downloading Otti Connect ${release.version} …`);
+    void stageAndActivateRelease(this.configDir, release, this.stop.signal)
+      .then(() => {
+        if (this.stopping) return;
+        this.failedUpdates.delete(release.version);
+        this.stagedUpdate = { version: release.version };
+        this.updateAnnounced = false;
+        this.maybeActivateUpdate();
+      })
+      .catch((error: unknown) => {
+        if (this.stopping) return;
+        this.failedUpdates.set(release.version, Date.now() + UPDATE_RETRY_BACKOFF_MS);
+        const message = error instanceof Error ? error.message : String(error);
+        this.log(`Couldn't prepare Otti Connect ${release.version} (${message}); retrying in ${UPDATE_RETRY_BACKOFF_MS / 60_000} min.`);
+      })
+      .finally(() => {
+        if (this.updateInFlight === release.version) this.updateInFlight = null;
+      });
+  }
+
+  private maybeActivateUpdate(): void {
+    if (!this.stagedUpdate || this.stopping || this.updating) return;
+    if (this.turns.size > 0) {
+      if (!this.updateAnnounced) {
+        this.updateAnnounced = true;
+        this.log(
+          `Otti Connect ${this.stagedUpdate.version} is ready; restarting once ${this.turns.size} running ${this.turns.size === 1 ? "turn finishes" : "turns finish"}.`,
+        );
+      }
+      return;
+    }
+    this.updating = true;
+    this.stopping = true;
+    this.log(`Updating Otti Connect to ${this.stagedUpdate.version} …`);
+    this.stop.abort();
   }
 
   private command(command: unknown): void {
@@ -647,6 +714,7 @@ export class AgentHost {
     this.turns.delete(turn.runId);
     clearTimeout(turn.flushTimer);
     turn.wake?.();
+    if (!this.turns.size && this.stagedUpdate) this.maybeActivateUpdate();
   }
 
   // -------------------------------------------------------------------------
@@ -785,7 +853,7 @@ export class AgentHost {
     if (this.checking || this.stopping) return;
     this.checking = true;
     try {
-      const agents = await detectAgents(this.report);
+      const agents = await detectAgents({ ...this.report, previous: this.agents });
       if (JSON.stringify(agents) === JSON.stringify(this.agents)) return;
       this.agents = agents;
       // The next poll takes them to the server.

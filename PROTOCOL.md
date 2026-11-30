@@ -212,7 +212,7 @@ accepts its `start` until the server acknowledged its exit: `runId`,
 `running`, `stopping` once the connector has its `cancel`, `exited` once its
 process exited. A running turn a poll leaves out, the server takes for lost.
 
-The answer is `{commands, outputBytes}`. The commands come in order (a turn's
+The answer is `{commands, outputBytes, connectorRelease?}`. The commands come in order (a turn's
 `start` before its inputs):
 
 - `start {runId}`: start a turn process (`otti-connect turn`) with piped
@@ -231,6 +231,11 @@ The answer is `{commands, outputBytes}`. The commands come in order (a turn's
 the bytes of its output the server holds: the connector sends what follows
 them. A turn missing there is unknown to the server, or it gave the turn up:
 the connector stops its process and forgets it.
+
+When the server targets a verified Otti Connect release, `connectorRelease`
+carries `{version, registry, tarball, integrity, contentDigest?}` so Otti
+Connect can verify and stage the release in the background and restart into it
+once no turns are running. Other connectors ignore it.
 
 A host the server hasn't heard from for `HOST_OFFLINE_AFTER_MS` (a minute) is
 offline: no new turn goes to it, and its running turns are given up after a

@@ -135,6 +135,19 @@ export type HostCommand =
   | { type: "cancel"; runId: string };
 
 /**
+ * A release of Otti Connect the server targets for automatic updates. The
+ * connector downloads `tarball` (on `registry`'s origin), checks its SHA-512
+ * `integrity`, stages it privately, and restarts into it once no turns run.
+ */
+export type ConnectorUpdateRelease = {
+  version: string;
+  registry: string;
+  tarball: string;
+  integrity: string;
+  contentDigest?: string | null;
+};
+
+/**
  * The commands come in order (a turn's `start` before its `input`s). The
  * server sends `start` again while polls don't report the turn, and `input`s
  * after `appliedInputSeq` again while it reports the turn running.
@@ -147,6 +160,8 @@ export type PollResponse = {
    * or lost: stop it and forget it.
    */
   outputBytes: Record<string, number>;
+  /** The Otti Connect release this Octomerge targets, when one is configured. */
+  connectorRelease?: ConnectorUpdateRelease;
 };
 
 /** `POST output`: a chunk of a turn's standard output, base64, at its byte offset; the exit with the last one. */

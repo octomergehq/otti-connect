@@ -134,6 +134,7 @@ COPY --from=system --chown=1000:1000 /out/home/ /home/
 ENV PATH=/opt/otti-connect/bin:$PATH \
     HOME=/home/otti \
     OTTI_CONNECT_AGENTS_DIR=/opt/otti-connect/agents \
+    OTTI_CONNECT_NO_AUTO_UPDATE=1 \
     DISABLE_AUTOUPDATER=1 \
     AGY_CLI_DISABLE_AUTO_UPDATE=1 \
     NO_UPDATE_NOTIFIER=1 \

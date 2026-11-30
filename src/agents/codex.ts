@@ -116,6 +116,7 @@ export const codexAgent: AgentFactory = async ({ start, emit, cwd }) => {
     // Nothing here is the conversation's: Codex may read but writes nothing;
     // the client's tools do the work.
     sandbox: "read-only",
+    ...(start.agent.model ? { model: start.agent.model } : {}),
     developerInstructions: `${start.instructions}\n\nHow Octomerge's tools reach you here: they are among your functions.`,
     ...(dynamic ? { serviceName: "Octomerge", dynamicTools: start.tools.map((tool) => ({ type: "function", name: tool.name, description: tool.description, inputSchema: tool.inputSchema })) } : {}),
   });
@@ -123,7 +124,16 @@ export const codexAgent: AgentFactory = async ({ start, emit, cwd }) => {
     const next = queued.splice(0);
     if (!next.length || !thread) return;
     turns++;
-    request("turn/start", { threadId: thread, input: inputItems({ text: next.map((input) => input.text).join("\n\n"), images: next.flatMap((input) => input.images) }), ...(start.agent.effort ? { effort: start.agent.effort } : {}) }, { kind: "turn" });
+    request(
+      "turn/start",
+      {
+        threadId: thread,
+        input: inputItems({ text: next.map((input) => input.text).join("\n\n"), images: next.flatMap((input) => input.images) }),
+        ...(start.agent.model ? { model: start.agent.model } : {}),
+        ...(start.agent.effort ? { effort: start.agent.effort } : {}),
+      },
+      { kind: "turn" },
+    );
   };
   // A failure ends the turn for good; a round's end is reported each time
   // (a message after it starts another round).
