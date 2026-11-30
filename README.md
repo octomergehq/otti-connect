@@ -221,6 +221,8 @@ agent inside it, once; the sign-ins stay in its volume.
   and the next start installs them again. The agents' own sign-ins (in
   `~/.claude`, `~/.codex`, `~/.gemini`) stay.
 - **Windows.** Otti Connect doesn't run on Windows yet: run it in WSL.
+- **Still stuck?** Ask in Octomerge's
+  [community on Discord](https://octomerge.dev/discord).
 
 ## Build your own connector
 
@@ -303,6 +305,12 @@ echo '{"type":"start","protocol":1,"turn":{"id":"t","messageId":"m"},"agent":{"k
 
 A build from source calls itself version `0.0.0-development`; a release
 stamps its version in.
+
+## Community
+
+Get help, see what others build with their agents, and share yours, a
+connector of your own too, in Octomerge's community on Discord:
+[octomerge.dev/discord](https://octomerge.dev/discord).
 
 ## License
 
