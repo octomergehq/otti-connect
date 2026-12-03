@@ -80,17 +80,79 @@ export function locateAgy(): Program | null {
 }
 
 /**
- * A PreToolUse hook in the agent's own working folder that denies agy's own
- * file and terminal tools. Hooks are the workspace's own configuration:
- * nothing of the person's is changed.
+ * Quotes one argv token for `sh -c`, which runs a hook's `command`: Otti
+ * Connect runs on macOS and Linux only (main.ts refuses Windows).
  */
-function denyOwnTools(cwd: string): void {
-  const reason = "On this machine your own file and terminal tools are turned off: the files and commands of this conversation are on its worker. Use the tools of the MCP server octomerge instead (mcp_octomerge_shell, mcp_octomerge_read, mcp_octomerge_write, mcp_octomerge_edit, mcp_octomerge_grep, mcp_octomerge_find, mcp_octomerge_ls).";
-  const decision = JSON.stringify({ decision: "deny", reason });
-  mkdirSync(join(cwd, ".agents"), { recursive: true });
-  writeFileSync(join(cwd, ".agents", "hooks.json"), `${JSON.stringify({
+function shellQuote(value: string): string {
+  return `'${value.replace(/'/g, "'\\''")}'`;
+}
+
+/**
+ * A PreToolUse hook in the agent's own working folder that denies agy's own
+ * file and terminal tools, except read_file / view_file on files Antigravity
+ * itself spilled into this conversation's `<artifactDirectoryPath>/.system_generated/steps/`
+ * folder (such as truncated MCP tool outputs or saved media). Hooks are the
+ * workspace's own configuration: nothing of the person's is changed.
+ *
+ * Every string argument of the call that names or looks like a path must be
+ * such a file (agy's tools take `Path` or `AbsolutePath`, and a call can carry
+ * both): an absolute path without `..`, whose real path (symbolic links
+ * resolved, in the file system's own case) is a regular file strictly inside
+ * the real path of that folder. Anything else, a malformed input included, is
+ * denied; and agy denies the call too when the hook itself fails (exits with an
+ * error, prints something else, or times out), checked with agy 1.5.16.
+ */
+export function denyOwnTools(cwd: string): void {
+  const reason = "On this machine your own file and terminal tools are turned off: the files and commands of this conversation are on its worker. Use the tools of the MCP server octomerge instead (mcp_octomerge_shell, mcp_octomerge_read, mcp_octomerge_write, mcp_octomerge_edit, mcp_octomerge_grep, mcp_octomerge_find, mcp_octomerge_ls). Local read_file is allowed only for Antigravity's own .system_generated/steps/ spill files of this conversation.";
+  const deny = JSON.stringify({ decision: "deny", reason });
+  const agentsDir = join(cwd, ".agents");
+  const hookScript = join(agentsDir, "octomerge-hook.mjs");
+  mkdirSync(agentsDir, { recursive: true });
+  writeFileSync(hookScript, [
+    'import { readFileSync, realpathSync, statSync } from "node:fs";',
+    'import { isAbsolute, relative, resolve, sep } from "node:path";',
+    `const DENY = ${JSON.stringify(deny)};`,
+    "function spillFile(requested, spillRoot) {",
+    '  if (!requested || !isAbsolute(requested) || requested.split(/[\\\\/]+/).includes("..")) return false;',
+    "  const target = realpathSync.native(requested);",
+    "  if (!statSync(target).isFile()) return false;",
+    "  const rel = relative(spillRoot, target);",
+    '  return !!rel && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);',
+    "}",
+    "function allowSpillRead(input) {",
+    '  const name = input?.toolCall?.name;',
+    '  if (name !== "read_file" && name !== "view_file") return false;',
+    '  const artifactDir = input?.artifactDirectoryPath;',
+    '  const args = input?.toolCall?.args;',
+    '  if (typeof artifactDir !== "string" || !artifactDir || !isAbsolute(artifactDir)) return false;',
+    '  if (!args || typeof args !== "object" || Array.isArray(args)) return false;',
+    "  const paths = [];",
+    "  for (const [key, value] of Object.entries(args)) {",
+    '    if (value !== null && typeof value === "object") return false;',
+    '    if (typeof value === "string" && (/path|file|uri|dir/i.test(key) || /[\\\\/~]/.test(value))) paths.push(value);',
+    "  }",
+    "  if (!paths.length) return false;",
+    "  try {",
+    '    const spillRoot = realpathSync.native(resolve(artifactDir, ".system_generated", "steps"));',
+    "    return paths.every((requested) => spillFile(requested, spillRoot));",
+    "  } catch {",
+    "    return false;",
+    "  }",
+    "}",
+    "let allowed = false;",
+    "try {",
+    '  const raw = readFileSync(0, "utf8");',
+    "  if (raw.trim()) allowed = allowSpillRead(JSON.parse(raw));",
+    "} catch {",
+    "  allowed = false;",
+    "}",
+    'process.stdout.write(`${allowed ? \'{"decision":"allow"}\' : DENY}\\n`);',
+    "",
+  ].join("\n"));
+  const command = `${shellQuote(process.execPath)} ${shellQuote(hookScript)}`;
+  writeFileSync(join(agentsDir, "hooks.json"), `${JSON.stringify({
     "octomerge-own-tools-off": {
-      PreToolUse: [{ matcher: OWN_FILE_TOOLS, hooks: [{ type: "command", command: `cat >/dev/null; printf '%s\\n' '${decision}'`, timeout: 10 }] }],
+      PreToolUse: [{ matcher: OWN_FILE_TOOLS, hooks: [{ type: "command", command, timeout: 10 }] }],
     },
   }, null, 2)}\n`);
 }
@@ -186,7 +248,7 @@ export const antigravityAgent: AgentFactory = async ({ start, emit, cwd }) => {
   };
   const instructions = [
     start.instructions,
-    "How Octomerge's tools reach you here: they are the tools of the MCP server `octomerge` (named mcp_octomerge_*).",
+    "How Octomerge's tools reach you here: they are the tools of the MCP server `octomerge` (named mcp_octomerge_*). When mcp_octomerge_read, mcp_octomerge_grep, mcp_octomerge_find, mcp_octomerge_ls, mcp_octomerge_shell or mcp_octomerge_shell_poll returns a partial page, follow its continuation or nextOffset cursor to read the rest before editing or concluding. If Antigravity truncates a large MCP tool output or saves media into this conversation's .system_generated/steps/ directory, you may use read_file on that exact .system_generated/steps/ path; all other local file and terminal tools remain disabled.",
     ...(left.length ? [`Antigravity's CLI takes only part of a large MCP server's tools, so these of Octomerge's tools are not offered to you here: ${left.join(", ")}.`] : []),
   ].join("\n\n");
   const sessionParams = () => ({ cwd, mcpServers: [mcpServer], _meta: { antigravity: { systemPrompt: { append: instructions } } } });

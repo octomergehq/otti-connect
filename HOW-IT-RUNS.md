@@ -26,4 +26,4 @@ signed in as you, and brings them into your Octomerge chats.
 | --- | --- | --- |
 | Claude Code | `claude auth login` | Through the Claude Agent SDK, which runs Anthropic's unmodified Claude Code. Octomerge's tools are an in-process MCP server. |
 | Codex | `codex login` | Codex's own `codex app-server`, the JSON-RPC interface Codex offers for integrations. Octomerge's tools are dynamic tools. |
-| Antigravity's CLI | `agy acp --login` | `agy acp`, the Agent Client Protocol server of Google's unmodified program. Its own file and terminal tools are turned off with a hook, and Octomerge's tools are an MCP server on the loopback interface; hooks and MCP servers are Antigravity's own settings. |
+| Antigravity's CLI | `agy acp --login` | `agy acp`, the Agent Client Protocol server of Google's unmodified program. Its own file and terminal tools are turned off with a hook (allowing `read_file` only on Antigravity's own `.system_generated/steps/` spill files for that conversation), and Octomerge's tools are an MCP server on the loopback interface; hooks and MCP servers are Antigravity's own settings. |
