@@ -240,6 +240,8 @@ export const antigravityAgent: AgentFactory = async ({ start, emit, cwd }) => {
   /** The session is set up (its model and thinking level too): messages go to it as prompts. */
   let ready = false;
   const open = new Map<string, { name: string; input: unknown }>();
+  /** Latest context window occupancy from `usage_update.used`, distinct from cumulative `session/prompt` totals. */
+  let lastContextTokens: number | undefined;
 
   const end = (event: Parameters<typeof emit>[0]) => {
     if (failed) return;
@@ -278,8 +280,24 @@ export const antigravityAgent: AgentFactory = async ({ start, emit, cwd }) => {
   };
   const configOptions = () => [...(start.agent.model ? [`model=${start.agent.model}`] : []), ...(start.agent.effort ? [`thought_level=${start.agent.effort}`] : [])];
 
-  const emitUsage = (usage: Record<string, any> | undefined, fallbackUsed?: unknown) => {
-    const num = (value: unknown) => (typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.floor(value) : undefined);
+  const num = (value: unknown) => (typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.floor(value) : undefined);
+
+  /**
+   * `agy acp`'s `usage_update` notifications carry live context-window occupancy
+   * (`used` / `size`), not per-step billed token counts or prompt-cache reads.
+   * Report them as context-only updates (`inputTokens: 0, outputTokens: 0,
+   * contextTokens: used`) so the chat context meter updates on every step
+   * without writing intermediate uncached rows that would double-count against
+   * the cumulative `session/prompt` total emitted at prompt completion.
+   */
+  const emitContextUsage = (usedValue: unknown) => {
+    const used = num(usedValue);
+    if (!used) return;
+    lastContextTokens = used;
+    emit({ type: "usage", inputTokens: 0, outputTokens: 0, contextTokens: used });
+  };
+
+  const emitPromptUsage = (usage: Record<string, any> | undefined) => {
     const rawInput = num(usage?.inputTokens);
     const rawOutput = num(usage?.outputTokens) ?? 0;
     const thoughtTokens = num(usage?.thoughtTokens) ?? 0;
@@ -294,12 +312,13 @@ export const antigravityAgent: AgentFactory = async ({ start, emit, cwd }) => {
     const cacheTokens = (cacheReadTokens ?? 0) + (cacheWriteTokens ?? 0);
     const inputIncludesCache =
       rawInput !== undefined && cacheTokens > 0 && rawInput >= cacheTokens && totalTokens !== undefined && rawInput + cacheTokens + rawOutput > totalTokens;
-    const inputTokens = rawInput !== undefined ? (inputIncludesCache ? rawInput : rawInput + cacheTokens) : (num(fallbackUsed) ?? 0);
-    if (!inputTokens && !outputTokens) return;
+    const inputTokens = rawInput !== undefined ? (inputIncludesCache ? rawInput : rawInput + cacheTokens) : 0;
+    if (!inputTokens && !outputTokens && cacheReadTokens === undefined && cacheWriteTokens === undefined) return;
     emit({
       type: "usage",
       inputTokens,
       outputTokens,
+      ...(lastContextTokens !== undefined ? { contextTokens: lastContextTokens } : {}),
       ...(cacheReadTokens !== undefined ? { cacheReadTokens } : {}),
       ...(cacheWriteTokens !== undefined ? { cacheWriteTokens } : {}),
     });
@@ -343,7 +362,7 @@ export const antigravityAgent: AgentFactory = async ({ start, emit, cwd }) => {
         return configure(kind.next);
       case "prompt": {
         turns = Math.max(0, turns - 1);
-        emitUsage(message.result?.usage);
+        emitPromptUsage(message.result?.usage);
         if (error) return end({ type: "turn_end", stopReason: "error", error: `Antigravity's turn failed: ${error}` });
         if (turns > 0) return;
         // Messages that waited for the turn start the next one.
@@ -383,7 +402,7 @@ export const antigravityAgent: AgentFactory = async ({ start, emit, cwd }) => {
         return;
       }
       case "usage_update": {
-        emitUsage(change.usage, change.used);
+        emitContextUsage(change.used);
         return;
       }
       default:

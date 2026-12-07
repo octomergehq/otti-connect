@@ -89,7 +89,7 @@ Every event has `seq`.
 | `tool_started` `{id, name, input}` | One of the agent's own tools started. |
 | `tool_completed` `{id, name, input, output: {text, isError?, exitCode?, details?}}` | It returned. One without a `tool_started` started and returned at once. |
 | `tool_call` `{id, callId?, name, input}` | The agent calls the client's tool `name` and waits for `tool_result` `id`. `callId` is the agent's own identity of the call when it has one that is unique beyond the turn. |
-| `usage` `{inputTokens, outputTokens, cacheReadTokens?, cacheWriteTokens?}` | The tokens of the agent's latest model request. |
+| `usage` `{inputTokens, outputTokens, contextTokens?, cacheReadTokens?, cacheWriteTokens?}` | The tokens of the agent's latest model request or completed prompt. When active context window occupancy differs from `inputTokens` (for example, live context updates during a multi-step turn whose prompt completion reports cumulative totals), `contextTokens` carries the current context occupancy; context-only updates send `inputTokens: 0, outputTokens: 0, contextTokens`. |
 | `waiting` `{tasks: [{id, description}]}` | The agent answered, but background work it started keeps the turn open. |
 | `working` | It works again after `waiting`. |
 | `received` `{id}` | The connector took in the client's `message` `id`. |

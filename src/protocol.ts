@@ -89,8 +89,21 @@ export type ToolOutput = { text: string; isError?: boolean; exitCode?: number; d
  * has one that is unique beyond this turn.
  */
 export type ToolCallEvent = { type: "tool_call"; id: string; callId?: string; name: string; input: unknown };
-/** The tokens of the agent's latest model request. */
-export type UsageEvent = { type: "usage"; inputTokens: number; outputTokens: number; cacheReadTokens?: number; cacheWriteTokens?: number };
+/**
+ * The tokens of the agent's latest model request or completed prompt.
+ * When active context window occupancy differs from `inputTokens` (for example,
+ * an agent that reports per-step context occupancy during a turn and cumulative
+ * turn-total `inputTokens` at prompt completion), `contextTokens` carries the
+ * current context window occupancy in tokens.
+ */
+export type UsageEvent = {
+  type: "usage";
+  inputTokens: number;
+  outputTokens: number;
+  contextTokens?: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+};
 /** The agent answered, but background work it started keeps the turn open. */
 export type WaitingEvent = { type: "waiting"; tasks: Array<{ id: string; description: string }> };
 /** The agent works again after `waiting`. */
