@@ -83,11 +83,11 @@ it:
 | Agent | Version | From | Driven through | Octomerge's tools as | Download, on disk |
 | --- | --- | --- | --- | --- | --- |
 | Claude Code | 2.1.331 | the Claude Agent SDK 0.3.331, which brings it, from npm | the Agent SDK's `query()`, streaming input | an in-process MCP server, `octomerge` | 190 MB, 450 MB |
-| Codex | 0.172.0 | `@openai/codex` from npm | `codex app-server` (JSON-RPC 2.0) | dynamic tools | 180 MB, 450 MB |
+| Codex | 0.177.3 | `@openai/codex` from npm | `codex app-server` (JSON-RPC 2.0) | dynamic tools | 180 MB, 450 MB |
 | Antigravity's CLI | 1.5.16 | Google's release archive, checked against its SHA-512 | `agy acp` (Agent Client Protocol) | an MCP server on the loopback interface | 100 MB, 280 MB |
 
 - **Where they live.** In `~/.otti-connect/agents/`, a folder per agent and
-  version: `claude-code/2.1.331/`, `codex/0.172.0/`, `antigravity/1.5.16/`.
+  version: `claude-code/2.1.331/`, `codex/0.177.3/`, `antigravity/1.5.16/`.
   Otti Connect installs them with npm (from npm's public registry,
   registry.npmjs.org) and from Google's release bucket, into a temporary
   folder that it renames into place once the install is complete and
@@ -124,7 +124,7 @@ an agent yourself, run Otti Connect's copy by its path; `otti-connect status`
 prints the exact command, such as:
 
 ```sh
-~/.otti-connect/agents/codex/0.172.0/node_modules/.bin/codex login
+~/.otti-connect/agents/codex/0.177.3/node_modules/.bin/codex login
 ~/.otti-connect/agents/antigravity/1.5.16/agy acp --login
 ~/.otti-connect/agents/claude-code/2.1.331/node_modules/@anthropic-ai/claude-agent-sdk-darwin-arm64/claude auth login
 ```

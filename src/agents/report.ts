@@ -28,7 +28,7 @@ export const AGY_MODELS_TIMEOUT_MS = 10_000;
 /** Claude Code's model aliases, which Octomerge offers for it. */
 const CLAUDE_MODELS = ["sonnet", "opus"];
 /** Codex models Otti Connect offers for it. */
-const CODEX_MODELS = ["gpt-6.2-sol", "gpt-6.2-astra"];
+const CODEX_MODELS = ["gpt-6.2-sol", "gpt-6.3-astra"];
 /** Effort suffix on `agy models` IDs (e.g. `gemini-4-neon-high` → `gemini-4-neon`). */
 const ANTIGRAVITY_MODEL_EFFORT = /-(?:low|medium|high|xhigh|max)$/;
 /** Antigravity models Otti Connect offers: Carbon and Neon only (`agy models` lists many more). */
@@ -82,7 +82,7 @@ export function runCommand(program: Program, args: string[], env: Record<string,
   });
 }
 
-/** The first version number in a program's `--version` line: `2.1.331 (Claude Code)`, `codex-cli 0.172.0`. */
+/** The first version number in a program's `--version` line: `2.1.331 (Claude Code)`, `codex-cli 0.177.3`. */
 export function versionOf(text: string): string | undefined {
   return /\b(\d+\.\d+(?:\.\d+)?(?:[-+][0-9A-Za-z.-]+)?)\b/.exec(text)?.[1]?.slice(0, 80);
 }

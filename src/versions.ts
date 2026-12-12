@@ -43,10 +43,14 @@ export const CLAUDE_CODE = {
   diskMB: 450,
 } as const;
 
-/** Codex: its npm package, whose optional package for this platform holds the program. */
+/**
+ * Codex: its npm package, whose optional package for this platform holds the
+ * program. GPT-6.3 Astra needs Codex 0.177.0 or newer (`minimal_client_version`
+ * in Codex's model catalog).
+ */
 export const CODEX = {
-  version: "0.172.0",
-  packages: { "@openai/codex": "0.172.0" },
+  version: "0.177.3",
+  packages: { "@openai/codex": "0.177.3" },
   downloadMB: 180,
   diskMB: 450,
 } as const;

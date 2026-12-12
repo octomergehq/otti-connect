@@ -292,7 +292,7 @@ Errors are JSON `{error, code}`, and `error` is written for the person.
 ← 201 {"requestId":"5b1e…","deviceCode":"…","userCode":"K7QD-4XNM","verificationUri":"https://octomerge.dev/auth","verificationUriComplete":"https://octomerge.dev/auth?code=K7QD-4XNM","expiresAt":"…","intervalMs":5000}
 → POST /api/auth/device/poll/5b1e… {"deviceCode":"…"}
 ← 200 {"status":"approved","credentialId":"…","scopes":["agents"],"token":"…"}
-→ POST /api/agent-hosts/connector/register {"hostApi":1,"label":"mac-mini","platform":"darwin arm64","connector":{"name":"otti-connect","version":"1.0.0","contentDigest":"…","protocol":1},"agents":[{"kind":"claude-code","installed":true,"version":"2.1.331","signedIn":true,"models":["sonnet","opus","haiku"]},{"kind":"codex","installed":true,"version":"0.172.0","signedIn":false,"detail":"…"},{"kind":"antigravity","installed":false,"detail":"…"}]}
+→ POST /api/agent-hosts/connector/register {"hostApi":1,"label":"mac-mini","platform":"darwin arm64","connector":{"name":"otti-connect","version":"1.0.0","contentDigest":"…","protocol":1},"agents":[{"kind":"claude-code","installed":true,"version":"2.1.331","signedIn":true,"models":["sonnet","opus","haiku"]},{"kind":"codex","installed":true,"version":"0.177.3","signedIn":false,"detail":"…"},{"kind":"antigravity","installed":false,"detail":"…"}]}
 ← 200 {"hostId":"7f3c…","label":"mac-mini","hostApi":1}
 → POST /api/agent-hosts/connector/poll {"hostId":"7f3c…","turns":[]}
 ← 200 {"commands":[{"type":"start","runId":"cli-3f2a…"},{"type":"input","runId":"cli-3f2a…","seq":1,"data":"{\"type\":\"start\",…}\n","eof":false}],"outputBytes":{}}
