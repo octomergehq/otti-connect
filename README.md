@@ -42,7 +42,9 @@ That is the whole setup:
    wait.
 
 Then [sign in to each agent](#sign-in-to-the-agents) you want to use, once.
-Otti Connect notices within a few minutes and tells Octomerge.
+Otti Connect checks the agents again every three minutes, and at once when
+you open Settings → Your agents or come back to it, or press **Check again**
+there: a sign-in you just made shows within seconds.
 
 ## How it works
 
@@ -248,7 +250,8 @@ the connector writes `hello`, `session`, `text`, `thinking`, `tool_started`,
 [agent host API](PROTOCOL.md#the-agent-host-api) section describes how a
 connector connects a computer to Octomerge and carries those lines over
 HTTPS: a device sign-in, `register`, a long `poll` for the commands that
-start, feed and stop turns, and `output` at byte offsets.
+start, feed and stop turns (and ask for a check of the agents now), and
+`output` at byte offsets.
 
 ## Layout
 
@@ -260,7 +263,7 @@ start, feed and stop turns, and `output` at byte offsets.
 | `HOW-IT-RUNS.md` | How Otti Connect runs each agent: unmodified, on your own sign-in |
 | `src/main.ts` | The commands: `start`, `status`, `install`, `logout`, `turn`, `--version` |
 | `src/install.ts` | The installer: the pinned agents into the agents folder |
-| `src/host.ts` | The agent host: registers, polls, runs each turn as an `otti-connect turn` process and uploads its output |
+| `src/host.ts` | The agent host: registers, polls, runs each turn as an `otti-connect turn` process and uploads its output; checks the agents every three minutes and when Octomerge asks |
 | `src/updater.ts` | Automatic updates: thin launcher, SHA-512 tarball verification, private release store and idle restart |
 | `src/signin.ts`, `src/config.ts`, `src/lock.ts` | The device sign-in and logout; `connect.json`; one process per sign-in, one installer at a time |
 | `src/http.ts` | JSON over HTTPS to Octomerge |

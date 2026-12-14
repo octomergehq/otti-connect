@@ -2,7 +2,15 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
 import { describeAgents, detectAgents, type ReportContext } from "./agents/report";
 import { configPath, writeConnectConfig } from "./config";
-import { type AgentReport, HOST_API_PATHS, HOST_API_VERSION, MAX_OUTPUT_CHUNK_BYTES, POLL_WAIT_MS, type TurnProgress } from "./host-api";
+import {
+  type AgentReport,
+  CHECK_AGENTS_COMMAND,
+  HOST_API_PATHS,
+  HOST_API_VERSION,
+  MAX_OUTPUT_CHUNK_BYTES,
+  POLL_WAIT_MS,
+  type TurnProgress,
+} from "./host-api";
 import { answerCode, answerError, type JsonAnswer, requestJson, sleep } from "./http";
 import { type AgentKind, PROTOCOL_VERSION } from "./protocol";
 import { deviceSignIn, revokeSignIn, SignInError } from "./signin";
@@ -25,6 +33,12 @@ import { CONNECTOR } from "./util";
  * after the last one. Each turn's output stays in memory until the server
  * confirms it holds it, so a dropped connection, or a server that restarted,
  * loses nothing: the next upload starts where the server says it stands.
+ *
+ * It checks its agents every AGENT_CHECK_MS, and at once when the server asks
+ * (`check_agents`: the person opened their agents in Octomerge, or pressed
+ * Check again there), and sends them in the poll after each check: one that
+ * changed something, or that the server asked for, ends the waiting poll, so
+ * Octomerge has them within moments.
  */
 
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -46,8 +60,12 @@ const SHUTDOWN_MS = 5_000;
 const CLOSE_TIMEOUT_MS = 3_000;
 const RETRY_MIN_MS = 1_000;
 const RETRY_MAX_MS = 30_000;
-/** How often the agents are checked again. */
+/** How often the agents are checked again by themselves; the server can ask for a check sooner (`check_agents`). */
 const AGENT_CHECK_MS = 3 * 60_000;
+/** The optional commands of the agent host API this connector takes (`ConnectorInfo.commands`). */
+const COMMANDS: string[] = [CHECK_AGENTS_COMMAND];
+/** The longest `check_agents` id taken: the server's are short, and polls report it back. */
+const MAX_CHECK_ID_LENGTH = 100;
 /** Turns run in process groups of their own, so a stop reaches what they started and Ctrl+C in the terminal reaches only Otti Connect. */
 const GROUPS = process.platform !== "win32";
 
@@ -59,6 +77,8 @@ class Forbidden extends Error {}
 class HostGone extends Error {}
 /** No answer, or the server failed: try again after a while. */
 class Retry extends Error {}
+/** The waiting poll was ended on purpose, so the next one goes out at once: with the agents a check found. */
+class Repoll extends Error {}
 /** Otti Connect can't go on: it says why and exits. */
 export class HostStop extends Error {}
 
@@ -184,6 +204,17 @@ export class AgentHost {
   /** The agents as the server last took them. */
   private agentsSent = "";
   private checking = false;
+  /** A check the server asked for came while one ran: another follows it. */
+  private checkAgain = false;
+  /** The last `check_agents` taken, by its id: every poll reports it, so the server doesn't send it again. */
+  private checkTaken?: string;
+  /** The `check_agents` the latest check answered: the last one taken when that check began. */
+  private checkAnswered?: string;
+  /** The one the server last took the agents with. */
+  private checkAnsweredSent?: string;
+  /** Checks of the agents made, and made when the server last took them: each one's agents go out once. */
+  private checksDone = 0;
+  private checksSent = 0;
   private agentTimer?: NodeJS.Timeout;
   private stopping = false;
   /** Stopped by SIGINT or SIGTERM, not by trouble. */
@@ -319,12 +350,14 @@ export class AgentHost {
   }
 
   private async register(): Promise<void> {
+    const checks = this.checksDone;
+    const agents = this.agents;
     const answer = await this.call(HOST_API_PATHS.register, {
       hostApi: HOST_API_VERSION,
       label: this.label,
       platform: `${process.platform} ${process.arch}`,
-      connector: { name: CONNECTOR.name, version: CONNECTOR.version, contentDigest: CONNECTOR.contentDigest, protocol: PROTOCOL_VERSION },
-      agents: this.agents,
+      connector: { name: CONNECTOR.name, version: CONNECTOR.version, contentDigest: CONNECTOR.contentDigest, protocol: PROTOCOL_VERSION, commands: COMMANDS },
+      agents,
     });
     const code = answerCode(answer);
     if (answer.status === 409 && code === "label_taken")
@@ -339,7 +372,9 @@ export class AgentHost {
       this.log(`${this.baseUrl} speaks version ${answer.body.hostApi} of the agent host API; this Otti Connect speaks ${HOST_API_VERSION}.`);
     this.hostId = hostId;
     if (typeof answer.body?.label === "string" && answer.body.label) this.label = answer.body.label;
-    this.agentsSent = JSON.stringify(this.agents);
+    // A registration carries no `agentsChecked`: the check the server asked for, if one did, goes with the next poll.
+    this.agentsSent = JSON.stringify(agents);
+    this.checksSent = checks;
     this.registered = true;
     try {
       writeConnectConfig(this.configDir, { baseUrl: this.baseUrl, token: this.token, hostId, label: this.label });
@@ -353,13 +388,14 @@ export class AgentHost {
     this.wakeWaiters();
   }
 
-  /** One request of the agent host API with the current sign-in. No answer is a Retry. */
+  /** One request of the agent host API with the current sign-in. No answer is a Retry; a poll ended on purpose, a Repoll. */
   private async call(path: string, body: unknown, signal?: AbortSignal, timeoutMs = REQUEST_TIMEOUT_MS): Promise<JsonAnswer> {
     try {
       return await requestJson(this.baseUrl, path, { method: "POST", body, token: this.token, timeoutMs, signal });
     } catch (error) {
       if (this.stopping) throw new Retry();
       this.raiseFlagged();
+      if (signal?.reason instanceof Repoll) throw signal.reason;
       this.unreachable((error as Error).message);
       throw new Retry();
     }
@@ -429,11 +465,17 @@ export class AgentHost {
     return [...this.turns.values()].map((turn) => ({ runId: turn.runId, outputBytes: turn.log.end, appliedInputSeq: turn.appliedInputSeq, state: turn.state }));
   }
 
-  /** One poll: what this host's turns did since, the agents when they changed; then the commands, in order. */
+  /**
+   * One poll: what this host's turns did since, the agents when they changed or a check found them, the last
+   * `check_agents` taken; then the commands, in order.
+   */
   private async poll(): Promise<void> {
     const turns = this.progress();
     const agents = JSON.stringify(this.agents);
-    const sendAgents = agents !== this.agentsSent;
+    const checks = this.checksDone;
+    const answered = this.checkAnswered;
+    const taken = this.checkTaken;
+    const sendAgents = agents !== this.agentsSent || checks !== this.checksSent || answered !== this.checkAnsweredSent;
     const controller = new AbortController();
     const stop = () => controller.abort();
     this.stop.signal.addEventListener("abort", stop, { once: true });
@@ -441,13 +483,31 @@ export class AgentHost {
     const started = Date.now();
     let answer: JsonAnswer;
     try {
-      answer = await this.call(HOST_API_PATHS.poll, { hostId: this.hostId, ...(sendAgents ? { agents: this.agents } : {}), turns }, controller.signal, POLL_TIMEOUT_MS);
+      answer = await this.call(
+        HOST_API_PATHS.poll,
+        {
+          hostId: this.hostId,
+          ...(sendAgents ? { agents: this.agents, ...(answered ? { agentsChecked: answered } : {}) } : {}),
+          ...(taken ? { agentsCheck: taken } : {}),
+          turns,
+        },
+        controller.signal,
+        POLL_TIMEOUT_MS,
+      );
+    } catch (error) {
+      // Ended for what a check found: the next poll takes it at once. Its answer, if one was on its way, comes again.
+      if (error instanceof Repoll) return;
+      throw error;
     } finally {
       this.pollAbort = undefined;
       this.stop.signal.removeEventListener("abort", stop);
     }
     this.check(answer, "the poll");
-    if (sendAgents) this.agentsSent = agents;
+    if (sendAgents) {
+      this.agentsSent = agents;
+      this.checksSent = checks;
+      this.checkAnsweredSent = answered;
+    }
     const body = answer.body ?? {};
     const held = isRecord(body.outputBytes) ? body.outputBytes : {};
     for (const reported of turns) {
@@ -520,7 +580,12 @@ export class AgentHost {
   }
 
   private command(command: unknown): void {
-    if (!isRecord(command) || typeof command.runId !== "string" || !command.runId) return;
+    if (!isRecord(command)) return;
+    if (command.type === CHECK_AGENTS_COMMAND) {
+      if (typeof command.id === "string" && command.id && command.id.length <= MAX_CHECK_ID_LENGTH) this.takeCheck(command.id);
+      return;
+    }
+    if (typeof command.runId !== "string" || !command.runId) return;
     const turn = this.turns.get(command.runId);
     switch (command.type) {
       case "start":
@@ -853,14 +918,37 @@ export class AgentHost {
     if (this.checking || this.stopping) return;
     this.checking = true;
     try {
-      const agents = await detectAgents({ ...this.report, previous: this.agents });
-      if (JSON.stringify(agents) === JSON.stringify(this.agents)) return;
-      this.agents = agents;
-      // The next poll takes them to the server.
-      this.log(["The agents changed:", ...describeAgents(agents).map((line) => `  ${line}`)].join("\n"));
+      do {
+        this.checkAgain = false;
+        // The check the server asked for that this one answers: the last one taken before it begins.
+        const answers = this.checkTaken;
+        const asked = answers !== undefined && answers !== this.checkAnswered;
+        const agents = await detectAgents({ ...this.report, previous: this.agents });
+        if (this.stopping) return;
+        const changed = JSON.stringify(agents) !== JSON.stringify(this.agents);
+        this.agents = agents;
+        this.checksDone++;
+        this.checkAnswered = answers;
+        if (changed) this.log(["The agents changed:", ...describeAgents(agents).map((line) => `  ${line}`)].join("\n"));
+        // The next poll takes them to the server; what changed, or what the server asked for, goes now.
+        if (changed || asked) this.repoll();
+      } while (this.checkAgain && !this.stopping);
     } finally {
       this.checking = false;
     }
+  }
+
+  /** `check_agents`: a check now, or once the one that runs has finished, as it may have begun before the sign-in. */
+  private takeCheck(id: string): void {
+    if (id === this.checkTaken) return;
+    this.checkTaken = id;
+    if (this.checking) this.checkAgain = true;
+    else void this.checkAgents();
+  }
+
+  /** Ends the waiting poll, so the next one goes out at once; between polls, the next one takes it anyway. */
+  private repoll(): void {
+    this.pollAbort?.abort(new Repoll());
   }
 
   private shutdown(signal: NodeJS.Signals): void {

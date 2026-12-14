@@ -186,8 +186,10 @@ agents).
   letters, digits, dots, hyphens and underscores, starting with a letter or
   digit. The answer's `label` is the one to use from then on.
 - `platform` (`darwin arm64`, `linux x64`, …), `connector` (`{name, version,
-  protocol, contentDigest?}`, the digest of the release it was built from,
-  as in `hello`), and `hostApi`, the version the connector speaks.
+  protocol, contentDigest?, commands?}`: `contentDigest` is the digest of the
+  release it was built from, as in `hello`; `commands` names the optional
+  commands it takes, now only `check_agents`, and the server sends it no
+  other), and `hostApi`, the version the connector speaks.
 - `agents`: an `AgentReport` for each agent the connector drives: `kind`,
   `installed`, `version` (as the agent's own program says it), `signedIn` (as
   the agent's own status command says it: `true`, `false`, or `null` when it
@@ -199,11 +201,14 @@ agents).
 
 ### Poll
 
-`POST /api/agent-hosts/connector/poll` `{hostId, agents?, turns}` is a long
-poll: the server answers within `POLL_WAIT_MS` (25 s), and at once when it
-has commands. A connector keeps one poll at a time, and builds each after it
-handled the previous answer's commands. It sends `agents` when they changed
-since the server last took them.
+`POST /api/agent-hosts/connector/poll` `{hostId, agents?, agentsChecked?,
+agentsCheck?, turns}` is a long poll: the server answers within
+`POLL_WAIT_MS` (25 s), and at once when it has commands. A connector keeps
+one poll at a time, and builds each after it handled the previous answer's
+commands. It sends `agents` when they changed since the server last took
+them; a connector that takes `check_agents` also sends them after every
+check of its agents, the ones it makes by itself too (Otti Connect checks
+every three minutes), so Octomerge shows when it last checked them.
 
 `turns` has a `TurnProgress` for each turn from the moment the connector
 accepts its `start` until the server acknowledged its exit: `runId`,
@@ -226,6 +231,18 @@ The answer is `{commands, outputBytes, connectorRelease?}`. The commands come in
 - `cancel {runId}`: close the turn's input, then end its process (its process
   group) with SIGTERM 10 s later and SIGKILL 20 s later if it hasn't exited.
   The server sends it again until the turn is reported `stopping`.
+- `check_agents {id}`, only to a connector whose `connector.commands` list
+  it: check the agents again now, with their own status commands, as at the
+  start. The person signed an agent in, or opened their agents in Octomerge
+  (Settings → Your agents asks when it opens, and with its Check again). The
+  connector reports `id` as `agentsCheck` in every poll from then on, so the
+  server doesn't send it again, and sends the agents the check found in the
+  poll after it, with `agentsChecked: id`; it ends a poll that is waiting
+  then, so they arrive within moments. A check that began before the
+  connector took `id` doesn't answer it: one that comes while a check runs
+  gets another check after it. `id` is opaque; a newer request replaces one
+  not yet answered, and the server sends a request for a couple of minutes
+  at most.
 
 `outputBytes` has, for each turn the poll named that the server still has,
 the bytes of its output the server holds: the connector sends what follows
@@ -292,7 +309,7 @@ Errors are JSON `{error, code}`, and `error` is written for the person.
 ← 201 {"requestId":"5b1e…","deviceCode":"…","userCode":"K7QD-4XNM","verificationUri":"https://octomerge.dev/auth","verificationUriComplete":"https://octomerge.dev/auth?code=K7QD-4XNM","expiresAt":"…","intervalMs":5000}
 → POST /api/auth/device/poll/5b1e… {"deviceCode":"…"}
 ← 200 {"status":"approved","credentialId":"…","scopes":["agents"],"token":"…"}
-→ POST /api/agent-hosts/connector/register {"hostApi":1,"label":"mac-mini","platform":"darwin arm64","connector":{"name":"otti-connect","version":"1.0.0","contentDigest":"…","protocol":1},"agents":[{"kind":"claude-code","installed":true,"version":"2.1.331","signedIn":true,"models":["sonnet","opus","haiku"]},{"kind":"codex","installed":true,"version":"0.177.3","signedIn":false,"detail":"…"},{"kind":"antigravity","installed":false,"detail":"…"}]}
+→ POST /api/agent-hosts/connector/register {"hostApi":1,"label":"mac-mini","platform":"darwin arm64","connector":{"name":"otti-connect","version":"1.0.0","contentDigest":"…","protocol":1,"commands":["check_agents"]},"agents":[{"kind":"claude-code","installed":true,"version":"2.1.331","signedIn":true,"models":["sonnet","opus","haiku"]},{"kind":"codex","installed":true,"version":"0.177.3","signedIn":false,"detail":"…"},{"kind":"antigravity","installed":false,"detail":"…"}]}
 ← 200 {"hostId":"7f3c…","label":"mac-mini","hostApi":1}
 → POST /api/agent-hosts/connector/poll {"hostId":"7f3c…","turns":[]}
 ← 200 {"commands":[{"type":"start","runId":"cli-3f2a…"},{"type":"input","runId":"cli-3f2a…","seq":1,"data":"{\"type\":\"start\",…}\n","eof":false}],"outputBytes":{}}
@@ -306,4 +323,9 @@ Errors are JSON `{error, code}`, and `error` is written for the person.
    … (the turn ends with turn_end, an input with eof closes its input, its process exits)
 → POST /api/agent-hosts/connector/output {"hostId":"7f3c…","runId":"cli-3f2a…","offset":5120,"data":"","exit":{"code":0,"signal":null,"stderrTail":""}}
 ← 200 {"outputBytes":5120}
+   … (the person signs Codex in, in a terminal, and presses Check again in Settings → Your agents: the waiting poll answers)
+← 200 {"commands":[{"type":"check_agents","id":"2026-12-12T09:30:00.123Z"}],"outputBytes":{}}
+→ POST /api/agent-hosts/connector/poll {"hostId":"7f3c…","agentsCheck":"2026-12-12T09:30:00.123Z","turns":[]}
+   (the connector checks its agents meanwhile, then ends that poll and sends what it found)
+→ POST /api/agent-hosts/connector/poll {"hostId":"7f3c…","agents":[{"kind":"claude-code",…},{"kind":"codex","installed":true,"version":"0.177.3","signedIn":true,"models":["gpt-6.2-sol","gpt-6.3-astra"]},{"kind":"antigravity",…}],"agentsChecked":"2026-12-12T09:30:00.123Z","agentsCheck":"2026-12-12T09:30:00.123Z","turns":[]}
 ```

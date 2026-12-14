@@ -7,7 +7,8 @@
  * `otti-connect`: it shows the person a code, and the person approves it in
  * the browser, where Octomerge grants the sign-in an agent host needs. With
  * the token it registers as an agent host, then polls for commands: a turn to
- * start, a line of input for a running turn, a turn to stop. Each turn is the
+ * start, a line of input for a running turn, a turn to stop, and, for a
+ * connector that takes it, a check of its agents now. Each turn is the
  * connector protocol (protocol.ts) carried over HTTPS: the server's lines
  * arrive as `input` commands, in order; the connector uploads what the turn
  * writes to its standard output as `output` chunks at byte offsets, and the
@@ -72,9 +73,12 @@ export type AgentReport = {
  * The connector program. `contentDigest` is the digest of the client release
  * it was built from (Octomerge's releases stamp it in; a development build has
  * none): a production build of the same content counts as the version an
- * Octomerge environment targets, as its other programs do.
+ * Octomerge environment targets, as its other programs do. `commands` names
+ * the optional commands it takes (CHECK_AGENTS_COMMAND), beyond a turn's
+ * `start`, `input` and `cancel`, which every connector takes: the server
+ * sends none it doesn't list.
  */
-export type ConnectorInfo = { name: string; version: string; protocol: number; contentDigest?: string | null };
+export type ConnectorInfo = { name: string; version: string; protocol: number; contentDigest?: string | null; commands?: string[] };
 
 /** `POST register`: the computer, as it calls itself, its connector and its agents. */
 export type RegisterRequest = {
@@ -110,13 +114,27 @@ export type TurnProgress = {
 };
 
 /**
- * `POST poll`: the host's turns, and its agents when they changed. One poll
- * at a time per host, each built after the previous answer's commands were
- * handled.
+ * `POST poll`: the host's turns, and its agents when they changed or it just
+ * checked them. One poll at a time per host, each built after the previous
+ * answer's commands were handled.
  */
 export type PollRequest = {
   hostId: string;
+  /**
+   * The agents, when they changed since the server last took them, and after
+   * each check of them (a connector that takes `check_agents` sends them after
+   * every check, the ones it makes by itself too): the server shows when the
+   * host last checked them.
+   */
   agents?: AgentReport[];
+  /**
+   * With `agents`: the `id` of the last `check_agents` the connector had taken
+   * when the check they come from began. The server counts the check it asked
+   * for as done.
+   */
+  agentsChecked?: string;
+  /** The `id` of the last `check_agents` the connector took: the server doesn't send it again. */
+  agentsCheck?: string;
   turns: TurnProgress[];
   /**
    * The connector is stopping, after its turns ended: the server sends no new
@@ -132,7 +150,20 @@ export type HostCommand =
   /** A line (or the end) of the turn's standard input. `seq` counts from 1 in each turn; write each once, in order. */
   | { type: "input"; runId: string; seq: number; data: string; eof: boolean }
   /** Stop the turn: close its input, and end its process if it doesn't exit soon. */
-  | { type: "cancel"; runId: string };
+  | { type: "cancel"; runId: string }
+  /**
+   * Check the agents again now, with their own status commands, as at the
+   * start: the person signed one in, or opened their agents in Octomerge.
+   * Only to a connector whose `commands` list it. `id` is opaque: the polls
+   * from then on report it as `agentsCheck`, so the server doesn't send it
+   * again, and the poll after the check sends the agents with it as
+   * `agentsChecked`. One that comes while a check runs gets another check
+   * after it.
+   */
+  | { type: "check_agents"; id: string };
+
+/** The optional command that asks a connector to check its agents now (`ConnectorInfo.commands`). */
+export const CHECK_AGENTS_COMMAND = "check_agents" satisfies HostCommand["type"];
 
 /**
  * A release of Otti Connect the server targets for automatic updates. The
@@ -149,8 +180,9 @@ export type ConnectorUpdateRelease = {
 
 /**
  * The commands come in order (a turn's `start` before its `input`s). The
- * server sends `start` again while polls don't report the turn, and `input`s
- * after `appliedInputSeq` again while it reports the turn running.
+ * server sends `start` again while polls don't report the turn, `input`s
+ * after `appliedInputSeq` again while it reports the turn running, and
+ * `check_agents` again while polls don't report its `id` in `agentsCheck`.
  */
 export type PollResponse = {
   commands: HostCommand[];

@@ -66,9 +66,10 @@ and Otti Connect installs the agents' builds for each image's platform.
    ```
 
    Each prints an address to open in the browser, and Claude Code and
-   Antigravity a code to paste back. Otti Connect checks the agents every few
-   minutes and tells Octomerge; `docker exec otti-connect otti-connect status`
-   shows what it finds now.
+   Antigravity a code to paste back. Otti Connect checks the agents every
+   three minutes, and at once when Octomerge's Settings → Your agents asks
+   (it does when you open it, and with its Check again), and tells Octomerge;
+   `docker exec otti-connect otti-connect status` shows what it finds now.
 
 The agents are in the image, under `/opt/otti-connect/agents`, and stay at
 its versions: a newer image brings newer ones. The volume `otti-connect` is
