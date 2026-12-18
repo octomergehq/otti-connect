@@ -121,7 +121,7 @@ LABEL org.opencontainers.image.title="otti-connect" \
       org.opencontainers.image.description="Otti Connect with the agents it runs, Claude Code, Codex and Antigravity's CLI, at the versions Octomerge tests: connects the machine to Octomerge as an agent host. Mount a volume at /home/otti, approve its sign-in, and sign in to each agent in its terminal." \
       org.opencontainers.image.version="${OTTI_CONNECT_VERSION}" \
       org.opencontainers.image.url="https://octomerge.dev" \
-      org.opencontainers.image.licenses="Apache-2.0"
+      org.opencontainers.image.licenses="MIT"
 COPY --from=system /out/etc/passwd /out/etc/group /etc/
 # Debian's shadow group (gid 42) reads these.
 COPY --from=system --chown=0:42 /out/shadow/shadow /out/shadow/gshadow /etc/

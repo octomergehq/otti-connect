@@ -317,8 +317,9 @@ connector of your own too, in Octomerge's community on Discord:
 
 ## License
 
-Apache License 2.0: [LICENSE](LICENSE) and [NOTICE](NOTICE). Otti Connect
-doesn't include Claude Code, the Claude Agent SDK, Codex or Antigravity's CLI:
-it installs each from its maker's own release, under its maker's license.
-Claude Code, Codex and Antigravity are trademarks of Anthropic, OpenAI and
-Google, which aren't affiliated with Octomerge.
+MIT License: [LICENSE](LICENSE). The license grants no rights to the Octomerge
+and Otti names or logos, which are trademarks. Otti Connect doesn't include
+Claude Code, the Claude Agent SDK, Codex or Antigravity's CLI: it installs each
+from its maker's own release, under its maker's license. Claude Code, Codex and
+Antigravity are trademarks of Anthropic, OpenAI and Google, which aren't
+affiliated with Octomerge.
