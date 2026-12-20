@@ -14,7 +14,7 @@ import { answerError, type JsonAnswer, requestJson, sleep } from "./http";
  */
 
 /** Octomerge's route that revokes the credential a request carries (every client of its own uses it to sign out). */
-const LOGOUT_PATH = "/api/r5dctl/auth/logout";
+const LOGOUT_PATH = "/api/otti/auth/logout";
 const REQUEST_TIMEOUT_MS = 30_000;
 const MAX_RETRY_MS = 30_000;
 
@@ -172,6 +172,40 @@ async function waitForApproval(baseUrl: string, start: DeviceStart, signal: Abor
     }
   }
   return "expired";
+}
+
+/** Octomerge's route that swaps a sign-in of its earlier format for a secret of the same sign-in in the current one. */
+const REKEY_PATH = "/api/otti/auth/rekey";
+
+/** Whether a token is a sign-in in Octomerge's earlier format, `r5d_<20 hex>_<64 hex>`. Octomerge issues
+ * `otti_<20 hex>_<64 hex>` once it has switched, and accepts both until it retires the earlier one. */
+export function isEarlierFormatToken(token: string): boolean {
+  return /^r5d_[a-f0-9]{20}_[a-f0-9]{64}$/.test(token);
+}
+
+export type Swap = { outcome: "swapped"; token: string } | { outcome: "kept"; error?: string };
+
+/**
+ * Swaps a sign-in of the earlier format for a secret of the same sign-in in the current format, once the server
+ * issues it: the same agent host, with the same access, so nothing signs in again. The earlier token keeps working
+ * until the server retires it. Anything else (a server that still issues the earlier format, or predates the swap; no
+ * answer) keeps the token as it is: `error` says why, when it is worth saying.
+ */
+export async function swapEarlierFormat(baseUrl: string, token: string): Promise<Swap> {
+  let answer: JsonAnswer;
+  try {
+    answer = await requestJson(baseUrl, REKEY_PATH, { method: "POST", body: {}, token, timeoutMs: REQUEST_TIMEOUT_MS });
+  } catch (error) {
+    return { outcome: "kept", error: (error as Error).message };
+  }
+  const swapped = text(answer.body?.token);
+  if (answer.status === 200 && swapped && /^otti_[a-f0-9]{20}_[a-f0-9]{64}$/.test(swapped)) return { outcome: "swapped", token: swapped };
+  // Another computer swapped this sign-in (a copy of it) and uses the new one; or the server failed or was busy.
+  if ((answer.status === 409 && answer.body?.code === "credential_swapped_elsewhere") || answer.status >= 500 || answer.status === 408 || answer.status === 429)
+    return { outcome: "kept", error: answerError(answer) };
+  // The server still issues the earlier format (409), predates the swap (404, 403) or refuses the sign-in (401), which
+  // the connection then says. Nothing to say here.
+  return { outcome: "kept" };
 }
 
 export type Revocation = { outcome: "revoked" | "invalid" | "unreachable" | "refused"; error?: string };

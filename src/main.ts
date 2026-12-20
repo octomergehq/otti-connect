@@ -14,13 +14,14 @@ import {
   readConnectConfig,
   removeConnectConfig,
   resolveConfigDir,
+  writeConnectConfig,
 } from "./config";
 import { AgentHost, HostStop } from "./host";
 import { HOST_API_VERSION } from "./host-api";
 import { describeOutcomes, InstallError, installAgents, type InstallOptions, type InstallOutcome, linkPrograms } from "./install";
 import { lockHolder, LockError, takeLock } from "./lock";
 import { PROTOCOL_VERSION } from "./protocol";
-import { revokeSignIn } from "./signin";
+import { isEarlierFormatToken, revokeSignIn, swapEarlierFormat } from "./signin";
 import { runTurn } from "./turn";
 import { isUpdateChild, resolveUpdatePolicy, runUpdaterLauncher } from "./updater";
 import { CONNECTOR } from "./util";
@@ -211,12 +212,29 @@ async function start(options: Options): Promise<number> {
     });
     if (stopped) return stopped === "SIGINT" ? 130 : 143;
     const failures = new Map(outcomes.filter((outcome) => outcome.state === "failed").map((outcome) => [outcome.kind, outcome.detail ?? ""] as const));
+    // A sign-in of Octomerge's earlier format is swapped for the current one, once the server issues it (signin.ts).
+    let token = saved?.token;
+    if (saved && token && isEarlierFormatToken(token)) {
+      const swap = await swapEarlierFormat(baseUrl, token);
+      let saveError: string | undefined;
+      if (swap.outcome === "swapped")
+        try {
+          writeConnectConfig(options.configDir, { ...saved, token: swap.token });
+          token = swap.token;
+          say(`Swapped this computer's sign-in to ${baseUrl} for one in the current format: the same sign-in, with the same access.`);
+        } catch (error) {
+          // The earlier token keeps working, and the next start asks again.
+          saveError = (error as Error).message;
+        }
+      const error = swap.outcome === "kept" ? swap.error : saveError;
+      if (error) say(`Couldn't swap this computer's sign-in to ${baseUrl} for one in the current format (${error}): it goes on with it, and tries again when it starts next.`);
+    }
     return await new AgentHost({
       baseUrl,
       label,
       configDir: options.configDir,
       open: options.open,
-      token: saved?.token,
+      token,
       hostId: saved?.hostId,
       failures,
       autoUpdate: policy.enabled && isUpdateChild(),
