@@ -82,7 +82,7 @@ export function runCommand(program: Program, args: string[], env: Record<string,
   });
 }
 
-/** The first version number in a program's `--version` line: `2.1.331 (Claude Code)`, `codex-cli 0.177.3`. */
+/** The first version number in a program's `--version` line: `2.1.354 (Claude Code)`, `codex-cli 0.177.3`. */
 export function versionOf(text: string): string | undefined {
   return /\b(\d+\.\d+(?:\.\d+)?(?:[-+][0-9A-Za-z.-]+)?)\b/.exec(text)?.[1]?.slice(0, 80);
 }
@@ -255,7 +255,7 @@ export async function detectAgents(context: ReportContext = {}): Promise<AgentRe
   return Promise.all([safe("claude-code", claudeReport), safe("codex", codexReport), safe("antigravity", antigravityReport)]);
 }
 
-/** The agents for the person, a line each, with what to do under one that can't run: `Claude Code   2.1.331    signed in`. */
+/** The agents for the person, a line each, with what to do under one that can't run: `Claude Code   2.1.354    signed in`. */
 export function describeAgents(agents: readonly AgentReport[]): string[] {
   return agents.flatMap((agent) => {
     const name = AGENT_LABELS[agent.kind].padEnd(12);

@@ -7,7 +7,7 @@ import { ANTIGRAVITY, CLAUDE_CODE, CODEX, PINNED_AGENTS } from "../versions";
 
 /**
  * Where Otti Connect's own copies of the agents are. The agents folder holds
- * one folder per agent and pinned version (`claude-code/2.1.331/`,
+ * one folder per agent and pinned version (`claude-code/2.1.354/`,
  * `codex/0.177.3/`, `antigravity/1.5.16/`), each with a manifest that the
  * installer (src/install.ts) writes last. A folder counts only when its
  * manifest names exactly what this release pins for this computer, so a half

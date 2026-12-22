@@ -16,17 +16,18 @@
  */
 export const NPM_REGISTRY = "https://registry.npmjs.org";
 
-const CLAUDE_AGENT_SDK = "0.3.331";
+const CLAUDE_AGENT_SDK = "0.3.354";
 
 /**
  * Claude Code, which Otti Connect drives through the Claude Agent SDK. The
  * SDK's version pins Claude Code's: one of the SDK's optional packages holds
  * the Claude Code build for each platform, and npm installs the one for this
- * computer.
+ * computer. Its `opus` and `sonnet` aliases run Claude Opus 5.6 and Sonnet 5.6
+ * from Claude Code 2.1.354 on.
  */
 export const CLAUDE_CODE = {
   /** Claude Code's version: the build this SDK brings (its package's `claudeCodeVersion`). */
-  version: "2.1.331",
+  version: "2.1.354",
   sdkVersion: CLAUDE_AGENT_SDK,
   /** The npm packages installed together, at exactly these versions. */
   packages: {
