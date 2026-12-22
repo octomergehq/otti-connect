@@ -115,8 +115,18 @@ export type WorkingEvent = { type: "working" };
  * `turn_end` that follows that message's `received`.
  */
 export type ReceivedEvent = { type: "received"; id: string };
-/** The turn ended: nothing is left to answer. `text` is the final answer when no `text` events carried it. */
-export type TurnEndEvent = { type: "turn_end"; stopReason: string; error?: string; text?: string };
+/**
+ * The turn ended: nothing is left to answer. `text` is the final answer when no `text` events carried it.
+ *
+ * With the `stopReason` `refusal`, a safety check of the model's provider (or
+ * the agent itself) stopped the last response, and the agent went no further:
+ * `refusal` says what was told of it, and `error` the same in the agent's
+ * words, for a client that doesn't know `refusal`.
+ */
+export type TurnEndEvent = { type: "turn_end"; stopReason: string; error?: string; text?: string; refusal?: TurnRefusal };
+/** What is known of a refused turn: the provider's token for the policy area, such as `cyber` (an open vocabulary),
+ * and its explanation, written for people. Each is absent when it gave none. */
+export type TurnRefusal = { category?: string; explanation?: string };
 /** The turn cannot go on. */
 export type ErrorEvent = { type: "error"; code: ErrorCode; message: string };
 export type ErrorCode =

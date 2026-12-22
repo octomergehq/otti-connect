@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
-import { OWN_CALL_INPUT_MAX, OWN_CALL_OUTPUT_MAX, type ImageData } from "../protocol";
+import { OWN_CALL_INPUT_MAX, OWN_CALL_OUTPUT_MAX, type ImageData, type TurnRefusal } from "../protocol";
 import { agentEnvironment, boundedValue, locateExecutable, storableText } from "../util";
 import { type AgentFactory, endedTurn } from "./agent";
 import { agentCommand, pinnedProgram, type Program } from "./pinned";
@@ -69,6 +69,23 @@ function callOutput(item: Record<string, any>) {
   }
 }
 
+/** A turn's error, as Codex reports it. */
+type TurnError = { message?: unknown; codexErrorInfo?: unknown };
+const errorText = (error: TurnError | undefined) => (typeof error?.message === "string" ? storableText(error.message) : error ? storableText(JSON.stringify(error)) : "");
+/** Codex's names for the errors with which OpenAI's safety checks stop a request. */
+const POLICY_ERRORS: readonly unknown[] = ["cyberPolicy", "bioPolicy", "misalignmentPolicyViolation"];
+
+/** What a safety check of the provider said when it ended a turn with `error`, or undefined for any other failure. */
+function refusalOf(error: TurnError | undefined): TurnRefusal | undefined {
+  const text = errorText(error);
+  const said = text ? { explanation: text } : {};
+  if (POLICY_ERRORS.includes(error?.codexErrorInfo)) return { category: String(error!.codexErrorInfo), ...said };
+  // A prompt flagged under OpenAI's usage policy comes with the name other invalid prompts share.
+  if (/prompt was flagged|violating our usage polic/i.test(text)) return said;
+  // A response the content filter cut off ends, for Codex, as a broken stream.
+  return /incomplete response returned, reason: content_filter/i.test(text) ? {} : undefined;
+}
+
 const inputItems = ({ text, images }: Input) => [
   { type: "text", text, text_elements: [] },
   ...images.map((image) => ({ type: "image", url: `data:${image.mediaType};base64,${image.data}` })),
@@ -107,7 +124,7 @@ export const codexAgent: AgentFactory = async ({ start, emit, cwd }) => {
   const toolCalls = new Map<string, number | string>();
   const open = new Map<string, { name: string; input: unknown }>();
   const streamed = new Set<string>();
-  let lastError: string | undefined;
+  let lastError: TurnError | undefined;
   let failed = false;
 
   const threadParams = (dynamic: boolean) => ({
@@ -270,18 +287,25 @@ export const codexAgent: AgentFactory = async ({ start, emit, cwd }) => {
         return;
       }
       case "error":
-        if (!params.willRetry) lastError = storableText(String(params.error?.message ?? JSON.stringify(params.error ?? params)));
+        if (!params.willRetry) lastError = params.error && typeof params.error === "object" ? params.error : { message: JSON.stringify(params.error ?? params) };
         return;
       case "turn/completed": {
         turns = Math.max(0, turns - 1);
         turnId = undefined;
-        // Messages that waited for the turn start the next one.
-        if (queued.length && thread) return startTurn();
+        const turn = params.turn ?? {};
+        const error: TurnError | undefined = turn.status === "failed" ? (turn.error ?? lastError ?? { message: "Codex ended the turn with an error" }) : undefined;
+        const refusal = refusalOf(error);
         // A steer that turns into a turn of its own is still on its way.
         const steering = [...requests.values()].some((kind) => kind.kind === "steer");
-        if (turns > 0 || steering) return;
-        const turn = params.turn ?? {};
-        if (turn.status === "failed") end({ type: "turn_end", stopReason: "error", error: storableText(String(turn.error?.message ?? lastError ?? "Codex ended the turn with an error")) });
+        // Messages that waited for the turn start the next one.
+        if ((queued.length && thread) || turns > 0 || steering) {
+          // The turn a safety check stopped is not the last: what stopped it is said before the next one's answer.
+          if (refusal) emit({ type: "text", text: errorText(error), block: `notice-${String(turn.id ?? rpc)}` });
+          if (queued.length && thread) startTurn();
+          return;
+        }
+        if (refusal) end({ type: "turn_end", stopReason: "refusal", error: errorText(error), refusal });
+        else if (error) end({ type: "turn_end", stopReason: "error", error: errorText(error) });
         else if (turn.status === "interrupted") end({ type: "turn_end", stopReason: "cancelled", error: "Codex's turn was interrupted." });
         else end({ type: "turn_end", stopReason: "end_turn" });
         return;

@@ -370,7 +370,7 @@ export const antigravityAgent: AgentFactory = async ({ start, emit, cwd }) => {
         const reason = String(message.result?.stopReason ?? "end_turn");
         return end(reason === "end_turn" ? { type: "turn_end", stopReason: reason }
           : reason === "cancelled" ? { type: "turn_end", stopReason: reason, error: "Antigravity's turn was cancelled." }
-          : reason === "refusal" ? { type: "turn_end", stopReason: reason, error: "Antigravity refused to continue." }
+          : reason === "refusal" ? { type: "turn_end", stopReason: reason, error: "Antigravity refused to continue.", refusal: {} }
           : { type: "turn_end", stopReason: reason, error: `Antigravity ended the turn early (${reason}).` });
       }
     }

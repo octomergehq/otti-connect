@@ -93,7 +93,7 @@ Every event has `seq`.
 | `waiting` `{tasks: [{id, description}]}` | The agent answered, but background work it started keeps the turn open. |
 | `working` | It works again after `waiting`. |
 | `received` `{id}` | The connector took in the client's `message` `id`. |
-| `turn_end` `{stopReason, error?, text?}` | The round ended with nothing left to answer. `text` is the final answer when no `text` events carried it. |
+| `turn_end` `{stopReason, error?, text?, refusal?}` | The round ended with nothing left to answer. `text` is the final answer when no `text` events carried it. With `stopReason` `refusal` it ended with a [refusal](#rules). |
 | `error` `{code, message}` | The turn cannot go on. `message` is written for the person. |
 
 `error` codes: `protocol_unsupported`, `agent_unsupported`, `bad_message`,
@@ -112,6 +112,16 @@ Every event has `seq`.
 - **Own tools.** The client shows the agent's own calls; it never runs them.
   The connector bounds their reported input to 6,000 and output to 12,000
   characters.
+- **Refusals.** A safety check of the model's provider can stop a response,
+  before it said anything or partway through it. When the agent goes no
+  further, the round ends with `turn_end` `{stopReason: "refusal", refusal:
+  {category?, explanation?}, error}`: the provider's token for the policy area,
+  such as `cyber` (an open vocabulary), and its explanation, written for
+  people, each as far as the agent tells them, and the same in the agent's
+  words as `error`, for a client that doesn't know `refusal`. What the agent
+  tries by itself first belongs to the turn (Claude Code asks once more with a
+  note, then once on another model), and what it tells the person about that
+  arrives as `text`.
 - **Waiting.** After `waiting` the agent is idle until its background work
   ends or a message comes. The client decides how long a turn may wait, and
   ends it by closing the input or stopping the process.

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { OWN_CALL_INPUT_MAX, OWN_CALL_OUTPUT_MAX, type ImageData, type ToolResultMessage } from "../protocol";
+import { OWN_CALL_INPUT_MAX, OWN_CALL_OUTPUT_MAX, type ImageData, type ToolResultMessage, type TurnRefusal } from "../protocol";
 import { agentEnvironment, boundedText, boundedValue, CONNECTOR, storableText } from "../util";
 import { type AgentFactory, endedTurn, mcpContent, UNANSWERED } from "./agent";
 import { installedDir, sdkClaudeBuild, sdkEntry } from "./pinned";
@@ -146,6 +146,15 @@ export const claudeAgent: AgentFactory = async ({ start, emit, cwd }) => {
   let current: string | undefined;
   const open = new Map<string, { name: string; input: unknown }>();
   let calls = 0;
+  // What a safety check of the provider said when it stopped the latest response.
+  let refusal: TurnRefusal | undefined;
+  const refused = (category: unknown, explanation: unknown) => {
+    refusal = {
+      ...refusal,
+      ...(typeof category === "string" && category ? { category: storableText(category) } : {}),
+      ...(typeof explanation === "string" && explanation ? { explanation: storableText(explanation) } : {}),
+    };
+  };
 
   async function* prompt() {
     yield userMessage(start.message.text, start.message.images ?? [], start.turn.messageId);
@@ -220,6 +229,12 @@ export const claudeAgent: AgentFactory = async ({ start, emit, cwd }) => {
           tasks = message.tasks
             .filter((task: unknown) => task && typeof (task as { task_id?: unknown }).task_id === "string")
             .map((task: { task_id: string; description?: unknown }) => ({ id: task.task_id, description: storableText(String(task.description ?? "")).slice(0, 200) }));
+        // A safety check stopped a response. Claude Code goes on by itself, once with a note about it and then
+        // once on another model, and says so in words of its own: they belong between the stopped text and the next.
+        if (message.subtype === "model_refusal_fallback" || message.subtype === "model_refusal_no_fallback") refused(message.api_refusal_category, message.api_refusal_explanation);
+        if ((message.subtype === "informational" && refusal) || (message.subtype === "model_refusal_fallback" && message.scope !== "local")) {
+          if (typeof message.content === "string" && message.content.trim()) emit({ type: "text", text: storableText(message.content.trim()), block: `notice-${String(message.uuid ?? ++calls)}` });
+        }
         return;
       case "stream_event": {
         if (message.parent_tool_use_id) return;
@@ -229,7 +244,10 @@ export const claudeAgent: AgentFactory = async ({ start, emit, cwd }) => {
           usage = usageOf(event.message?.usage);
           emit({ type: "usage", ...usage });
           current = typeof event.message?.id === "string" ? event.message.id : undefined;
-        } else if (event.type === "message_delta" && usage) {
+          refusal = undefined;
+        } else if (event.type === "message_delta") {
+          if (event.delta?.stop_reason === "refusal") refused(event.delta.stop_details?.category, event.delta.stop_details?.explanation);
+          if (!usage) return;
           usage = { ...usage, outputTokens: Number(event.usage?.output_tokens ?? usage.outputTokens) || 0 };
           emit({ type: "usage", ...usage });
         } else if (event.type === "content_block_delta") {
@@ -243,6 +261,11 @@ export const claudeAgent: AgentFactory = async ({ start, emit, cwd }) => {
       }
       case "assistant": {
         if (message.parent_tool_use_id) return;
+        // Claude Code's own words for a turn a safety check ended: the turn's end says it, as a refusal.
+        if (message.message?.model === "<synthetic>" && message.message.stop_reason === "refusal") {
+          refused(message.message.stop_details?.category, message.message.stop_details?.explanation);
+          return;
+        }
         const id = typeof message.message?.id === "string" ? message.message.id : "";
         const seen = !!id && streamed.has(id);
         for (const block of Array.isArray(message.message?.content) ? message.message.content : []) {
@@ -283,9 +306,15 @@ export const claudeAgent: AgentFactory = async ({ start, emit, cwd }) => {
         return;
       }
       case "result": {
-        const failed = !!message.is_error || (typeof message.subtype === "string" && message.subtype !== "success");
-        // A message not taken in yet starts another round: the turn goes on.
-        if (!failed && unread.size) return;
+        // A safety check stopped the response, and what Claude Code tried after it.
+        const stopped = message.stop_reason === "refusal";
+        const failed = stopped || !!message.is_error || (typeof message.subtype === "string" && message.subtype !== "success");
+        // A message not taken in yet starts another round: the turn goes on. So does one whose response was refused:
+        // Claude Code answers that message without the refused one, after its own words about the refusal.
+        if (unread.size && (!failed || stopped)) {
+          if (stopped && message.result) emit({ type: "text", text: storableText(String(message.result)), block: `notice-${String(message.uuid ?? ++calls)}` });
+          return;
+        }
         if (!failed && tasks.length) {
           // It answered, but its background commands still run: when one
           // ends, Claude Code hears of it and goes on, in this turn.
@@ -296,6 +325,10 @@ export const claudeAgent: AgentFactory = async ({ start, emit, cwd }) => {
           return;
         }
         waitingNow = false;
+        if (stopped) {
+          emit({ type: "turn_end", stopReason: "refusal", error: storableText(String(message.result || "A safety check stopped Claude Code's response.")), refusal: refusal ?? {} });
+          return;
+        }
         emit(failed
           ? { type: "turn_end", stopReason: "error", error: storableText(String(message.result || message.subtype || "Claude Code ended the turn with an error")) }
           : { type: "turn_end", stopReason: "end_turn", ...(typeof message.result === "string" ? { text: storableText(message.result) } : {}) });
