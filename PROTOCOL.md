@@ -89,7 +89,7 @@ Every event has `seq`.
 | `tool_started` `{id, name, input}` | One of the agent's own tools started. |
 | `tool_completed` `{id, name, input, output: {text, isError?, exitCode?, details?}}` | It returned. One without a `tool_started` started and returned at once. |
 | `tool_call` `{id, callId?, name, input}` | The agent calls the client's tool `name` and waits for `tool_result` `id`. `callId` is the agent's own identity of the call when it has one that is unique beyond the turn. |
-| `usage` `{inputTokens, outputTokens, contextTokens?, cacheReadTokens?, cacheWriteTokens?}` | The tokens of the agent's latest model request or completed prompt. When active context window occupancy differs from `inputTokens` (for example, live context updates during a multi-step turn whose prompt completion reports cumulative totals), `contextTokens` carries the current context occupancy; context-only updates send `inputTokens: 0, outputTokens: 0, contextTokens`. |
+| `usage` `{inputTokens, outputTokens, contextTokens?, cacheReadTokens?, cacheWriteTokens?, cacheWrite5mTokens?, cacheWrite1hTokens?}` | The tokens of the agent's latest model request or completed prompt. When active context window occupancy differs from `inputTokens` (for example, live context updates during a multi-step turn whose prompt completion reports cumulative totals), `contextTokens` carries the current context occupancy; context-only updates send `inputTokens: 0, outputTokens: 0, contextTokens`. The cache counts are parts of `inputTokens`; `cacheWrite5mTokens` and `cacheWrite1hTokens` are the parts of `cacheWriteTokens` that the model's provider keeps for five minutes and for an hour, which can cost different prices, each as far as the agent tells it. [Usage](#rules) says how the client adds the events up. |
 | `waiting` `{tasks: [{id, description}]}` | The agent answered, but background work it started keeps the turn open. |
 | `working` | It works again after `waiting`. |
 | `received` `{id}` | The connector took in the client's `message` `id`. |
@@ -122,6 +122,12 @@ Every event has `seq`.
   tries by itself first belongs to the turn (Claude Code asks once more with a
   note, then once on another model), and what it tells the person about that
   arrives as `text`.
+- **Usage.** The client counts each model request once and adds the requests
+  up. A request may be told more than once: while its response arrives, and
+  again when the agent's session continues. An event with the same
+  `inputTokens`, `cacheReadTokens` and `cacheWriteTokens` as the one before it,
+  also the last one of an earlier turn, and at least its `outputTokens` tells
+  the same request again, with all its output so far.
 - **Waiting.** After `waiting` the agent is idle until its background work
   ends or a message comes. The client decides how long a turn may wait, and
   ends it by closing the input or stopping the process.

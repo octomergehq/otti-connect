@@ -98,9 +98,22 @@ function contentText(content: unknown): string {
     .join("\n");
 }
 
+/**
+ * A request's tokens, as Claude's API counts them when its response starts. `input_tokens` leaves out what the request
+ * read from and wrote to the prompt cache. `cache_creation` says how much of what it wrote is kept for five minutes and
+ * for an hour, which cost different prices: only the response's start has it.
+ */
 function usageOf(usage: Record<string, unknown> | undefined) {
   const read = Number(usage?.cache_read_input_tokens ?? 0) || 0, written = Number(usage?.cache_creation_input_tokens ?? 0) || 0;
-  return { inputTokens: (Number(usage?.input_tokens ?? 0) || 0) + read + written, outputTokens: Number(usage?.output_tokens ?? 0) || 0, cacheReadTokens: read, cacheWriteTokens: written };
+  const kept = usage?.cache_creation as { ephemeral_5m_input_tokens?: unknown; ephemeral_1h_input_tokens?: unknown } | null | undefined;
+  return {
+    inputTokens: (Number(usage?.input_tokens ?? 0) || 0) + read + written,
+    outputTokens: Number(usage?.output_tokens ?? 0) || 0,
+    cacheReadTokens: read,
+    cacheWriteTokens: written,
+    ...(typeof kept?.ephemeral_5m_input_tokens === "number" ? { cacheWrite5mTokens: kept.ephemeral_5m_input_tokens } : {}),
+    ...(typeof kept?.ephemeral_1h_input_tokens === "number" ? { cacheWrite1hTokens: kept.ephemeral_1h_input_tokens } : {}),
+  };
 }
 
 const userMessage = (text: string, images: readonly ImageData[], uuid: string) => ({

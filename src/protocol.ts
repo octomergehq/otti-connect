@@ -95,6 +95,15 @@ export type ToolCallEvent = { type: "tool_call"; id: string; callId?: string; na
  * an agent that reports per-step context occupancy during a turn and cumulative
  * turn-total `inputTokens` at prompt completion), `contextTokens` carries the
  * current context window occupancy in tokens.
+ *
+ * The cache counts are parts of `inputTokens`. `cacheWrite5mTokens` and
+ * `cacheWrite1hTokens` are the parts of `cacheWriteTokens` that the model's
+ * provider keeps for five minutes and for an hour, which can cost different
+ * prices; each is absent when the agent doesn't tell it.
+ *
+ * The client adds the requests up, each counted once: an event with the input
+ * and cache counts of the one before it, and at least its output, tells the
+ * same request again, with all its output so far.
  */
 export type UsageEvent = {
   type: "usage";
@@ -103,6 +112,8 @@ export type UsageEvent = {
   contextTokens?: number;
   cacheReadTokens?: number;
   cacheWriteTokens?: number;
+  cacheWrite5mTokens?: number;
+  cacheWrite1hTokens?: number;
 };
 /** The agent answered, but background work it started keeps the turn open. */
 export type WaitingEvent = { type: "waiting"; tasks: Array<{ id: string; description: string }> };
