@@ -7,11 +7,13 @@ import {
   CHECK_AGENTS_COMMAND,
   HOST_API_PATHS,
   HOST_API_VERSION,
+  KEEP_AWAKE_COMMAND,
   MAX_OUTPUT_CHUNK_BYTES,
   POLL_WAIT_MS,
   type TurnProgress,
 } from "./host-api";
 import { answerCode, answerError, type JsonAnswer, requestJson, sleep } from "./http";
+import { KeepAwake } from "./keep-awake";
 import { type AgentKind, PROTOCOL_VERSION } from "./protocol";
 import { deviceSignIn, revokeSignIn, SignInError } from "./signin";
 import {
@@ -39,6 +41,11 @@ import { CONNECTOR } from "./util";
  * Check again there), and sends them in the poll after each check: one that
  * changed something, or that the server asked for, ends the waiting poll, so
  * Octomerge has them within moments.
+ *
+ * While a turn runs, it keeps this computer from going to sleep by itself
+ * (keep-awake.ts), unless the turn's conversation only waits, as the poll
+ * answers say, or the person turned that off, here or in Octomerge
+ * (`keep_awake`). Each poll says how that stands.
  */
 
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -63,7 +70,7 @@ const RETRY_MAX_MS = 30_000;
 /** How often the agents are checked again by themselves; the server can ask for a check sooner (`check_agents`). */
 const AGENT_CHECK_MS = 3 * 60_000;
 /** The optional commands of the agent host API this connector takes (`ConnectorInfo.commands`). */
-const COMMANDS: string[] = [CHECK_AGENTS_COMMAND];
+const COMMANDS: string[] = [CHECK_AGENTS_COMMAND, KEEP_AWAKE_COMMAND];
 /** The longest `check_agents` id taken: the server's are short, and polls report it back. */
 const MAX_CHECK_ID_LENGTH = 100;
 /** Turns run in process groups of their own, so a stop reaches what they started and Ctrl+C in the terminal reaches only Otti Connect. */
@@ -77,7 +84,7 @@ class Forbidden extends Error {}
 class HostGone extends Error {}
 /** No answer, or the server failed: try again after a while. */
 class Retry extends Error {}
-/** The waiting poll was ended on purpose, so the next one goes out at once: with the agents a check found. */
+/** The waiting poll was ended on purpose, so the next one goes out at once: with the agents a check found, or whether this computer is kept awake. */
 class Repoll extends Error {}
 /** Otti Connect can't go on: it says why and exits. */
 export class HostStop extends Error {}
@@ -187,6 +194,8 @@ export type HostOptions = {
   failures?: ReadonlyMap<AgentKind, string>;
   /** Stage and restart into newer Otti Connect releases advertised by the server when idle. */
   autoUpdate?: boolean;
+  /** `--keep-awake` or `--no-keep-awake`: this computer's setting from this start on. */
+  keepAwake?: boolean;
 };
 
 export class AgentHost {
@@ -233,6 +242,9 @@ export class AgentHost {
   private updateAnnounced = false;
   private updateInFlight: string | null = null;
   private readonly failedUpdates = new Map<string, number>();
+  private readonly keepAwake: KeepAwake;
+  /** The running turns whose conversation only waits now, as the last poll's answer named them. */
+  private waiting: ReadonlySet<string> = new Set();
 
   constructor(private readonly options: HostOptions) {
     this.baseUrl = options.baseUrl;
@@ -241,6 +253,17 @@ export class AgentHost {
     this.token = options.token;
     this.hostId = options.hostId;
     this.report = { ...(options.failures ? { failures: options.failures } : {}) };
+    this.keepAwake = new KeepAwake({
+      program: CONNECTOR.name,
+      working: () => {
+        const running = [...this.turns.values()].filter((turn) => !turn.exit && !this.waiting.has(turn.runId)).length;
+        return running ? `${running} ${running === 1 ? "turn runs" : "turns run"}` : null;
+      },
+      log: (line) => this.log(line[0]!.toUpperCase() + line.slice(1)),
+      // The next poll takes it to the server: now, for the person who looks at it there.
+      changed: () => this.repoll(),
+      ...(options.keepAwake !== undefined ? { setting: options.keepAwake } : {}),
+    });
   }
 
   private say(text: string): void {
@@ -261,6 +284,7 @@ export class AgentHost {
       this.say(["Agents on this computer:", ...describeAgents(this.agents).map((line) => `  ${line}`)].join("\n"));
       this.agentTimer = setInterval(() => void this.checkAgents(), AGENT_CHECK_MS);
       this.agentTimer.unref();
+      void this.keepAwake.start();
       await this.loop();
       await this.drain();
       return this.updating ? UPDATE_RESTART_EXIT_CODE : 0;
@@ -273,6 +297,7 @@ export class AgentHost {
       await this.drain();
       return 1;
     } finally {
+      this.keepAwake.stop({ restarting: this.updating });
       clearInterval(this.agentTimer);
       process.off("SIGINT", onSignal);
       process.off("SIGTERM", onSignal);
@@ -467,7 +492,7 @@ export class AgentHost {
 
   /**
    * One poll: what this host's turns did since, the agents when they changed or a check found them, the last
-   * `check_agents` taken; then the commands, in order.
+   * `check_agents` taken, whether this computer is kept awake; then the commands, in order.
    */
   private async poll(): Promise<void> {
     const turns = this.progress();
@@ -489,13 +514,14 @@ export class AgentHost {
           hostId: this.hostId,
           ...(sendAgents ? { agents: this.agents, ...(answered ? { agentsChecked: answered } : {}) } : {}),
           ...(taken ? { agentsCheck: taken } : {}),
+          keepAwake: this.keepAwake.report,
           turns,
         },
         controller.signal,
         POLL_TIMEOUT_MS,
       );
     } catch (error) {
-      // Ended for what a check found: the next poll takes it at once. Its answer, if one was on its way, comes again.
+      // Ended for what changed here: the next poll takes it at once. Its answer, if one was on its way, comes again.
       if (error instanceof Repoll) return;
       throw error;
     } finally {
@@ -519,8 +545,10 @@ export class AgentHost {
       else if (turn.exit) this.forget(turn);
       else this.drop(turn, `${this.baseUrl} no longer has it`);
     }
+    this.waiting = new Set(Array.isArray(body.waitingTurns) ? body.waitingTurns.filter((runId): runId is string => typeof runId === "string") : []);
     const commands = Array.isArray(body.commands) ? body.commands : [];
     for (const command of commands) this.command(command);
+    this.keepAwake.check();
     if (this.options.autoUpdate && !this.stopping && isRecord(body.connectorRelease)) {
       this.considerUpdate(body.connectorRelease);
     }
@@ -583,6 +611,10 @@ export class AgentHost {
     if (!isRecord(command)) return;
     if (command.type === CHECK_AGENTS_COMMAND) {
       if (typeof command.id === "string" && command.id && command.id.length <= MAX_CHECK_ID_LENGTH) this.takeCheck(command.id);
+      return;
+    }
+    if (command.type === KEEP_AWAKE_COMMAND) {
+      if (typeof command.on === "boolean" && typeof command.at === "string") this.keepAwake.set(command.on, command.at);
       return;
     }
     if (typeof command.runId !== "string" || !command.runId) return;

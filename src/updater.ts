@@ -521,12 +521,13 @@ export async function stageAndActivateRelease(
 export async function runUpdaterLauncher(configDir: string, argv: readonly string[]): Promise<number> {
   selectBootstrapVersion(configDir, CONNECTOR.version);
   let lastRestart: { key: string; at: number } | null = null;
+  let args = argv;
   for (;;) {
     const staged = currentStagedEntry(configDir);
     const entrypoint = staged ? staged.entrypoint : process.argv[1]!;
     const activeKey = staged ? staged.record.key : `bootstrap:${CONNECTOR.version}`;
     const result = await new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve, reject) => {
-      const child = spawn(process.execPath, [entrypoint, ...argv], {
+      const child = spawn(process.execPath, [entrypoint, ...args], {
         stdio: "inherit",
         env: { ...process.env, [UPDATE_CHILD_ENV]: "1" },
         windowsHide: true,
@@ -564,6 +565,8 @@ export async function runUpdaterLauncher(configDir: string, argv: readonly strin
         return 1;
       }
       lastRestart = { key: nextKey, at: now };
+      // They set the computer's setting once, at the person's start: someone may have changed it since.
+      args = argv.filter((arg) => arg !== "--keep-awake" && arg !== "--no-keep-awake");
       continue;
     }
     return result.code ?? 1;

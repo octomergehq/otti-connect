@@ -8,7 +8,8 @@
  * the browser, where Octomerge grants the sign-in an agent host needs. With
  * the token it registers as an agent host, then polls for commands: a turn to
  * start, a line of input for a running turn, a turn to stop, and, for a
- * connector that takes it, a check of its agents now. Each turn is the
+ * connector that takes them, a check of its agents now and its computer's
+ * setting for staying awake while they work. Each turn is the
  * connector protocol (protocol.ts) carried over HTTPS: the server's lines
  * arrive as `input` commands, in order; the connector uploads what the turn
  * writes to its standard output as `output` chunks at byte offsets, and the
@@ -74,11 +75,19 @@ export type AgentReport = {
  * it was built from (Octomerge's releases stamp it in; a development build has
  * none): a production build of the same content counts as the version an
  * Octomerge environment targets, as its other programs do. `commands` names
- * the optional commands it takes (CHECK_AGENTS_COMMAND), beyond a turn's
- * `start`, `input` and `cancel`, which every connector takes: the server
- * sends none it doesn't list.
+ * the optional commands it takes (CHECK_AGENTS_COMMAND, KEEP_AWAKE_COMMAND),
+ * beyond a turn's `start`, `input` and `cancel`, which every connector takes:
+ * the server sends none it doesn't list.
  */
 export type ConnectorInfo = { name: string; version: string; protocol: number; contentDigest?: string | null; commands?: string[] };
+
+/**
+ * Whether the connector keeps its computer from going to sleep by itself
+ * while turns run there: `on`, the computer's setting; `awakeSince`, since
+ * when it is kept awake now (ISO 8601), null while it isn't; `askedAt`, the
+ * `at` of the last `keep_awake` the computer took, null when it took none.
+ */
+export type KeepAwakeReport = { on: boolean; awakeSince: string | null; askedAt: string | null };
 
 /** `POST register`: the computer, as it calls itself, its connector and its agents. */
 export type RegisterRequest = {
@@ -135,6 +144,11 @@ export type PollRequest = {
   agentsChecked?: string;
   /** The `id` of the last `check_agents` the connector took: the server doesn't send it again. */
   agentsCheck?: string;
+  /**
+   * From a connector that takes `keep_awake`, in every poll: null while its
+   * computer needs nothing, as one that doesn't go to sleep by itself.
+   */
+  keepAwake?: KeepAwakeReport | null;
   turns: TurnProgress[];
   /**
    * The connector is stopping, after its turns ended: the server sends no new
@@ -160,10 +174,20 @@ export type HostCommand =
    * `agentsChecked`. One that comes while a check runs gets another check
    * after it.
    */
-  | { type: "check_agents"; id: string };
+  | { type: "check_agents"; id: string }
+  /**
+   * Turn on or off that the computer is kept awake while turns run there: the
+   * person changed it in Octomerge at `at`. Only to a connector whose
+   * `commands` list it, and only until its polls report that it was taken
+   * (`keepAwake.askedAt`). Take each once, and none asked for before the last
+   * one taken.
+   */
+  | { type: "keep_awake"; on: boolean; at: string };
 
 /** The optional command that asks a connector to check its agents now (`ConnectorInfo.commands`). */
 export const CHECK_AGENTS_COMMAND = "check_agents" satisfies HostCommand["type"];
+/** The optional command that changes whether its computer is kept awake while turns run there. */
+export const KEEP_AWAKE_COMMAND = "keep_awake" satisfies HostCommand["type"];
 
 /**
  * A release of Otti Connect the server targets for automatic updates. The
@@ -181,8 +205,10 @@ export type ConnectorUpdateRelease = {
 /**
  * The commands come in order (a turn's `start` before its `input`s). The
  * server sends `start` again while polls don't report the turn, `input`s
- * after `appliedInputSeq` again while it reports the turn running, and
- * `check_agents` again while polls don't report its `id` in `agentsCheck`.
+ * after `appliedInputSeq` again while it reports the turn running,
+ * `check_agents` again while polls don't report its `id` in `agentsCheck`,
+ * and `keep_awake` again while polls don't report its `at` in
+ * `keepAwake.askedAt`, or a later one.
  */
 export type PollResponse = {
   commands: HostCommand[];
@@ -192,6 +218,12 @@ export type PollResponse = {
    * or lost: stop it and forget it.
    */
   outputBytes: Record<string, number>;
+  /**
+   * The named turns whose conversation only waits now, for a person, another
+   * agent or a time: they don't keep the computer awake. Only to a connector
+   * that takes `keep_awake`; none without it.
+   */
+  waitingTurns?: string[];
   /** The Otti Connect release this Octomerge targets, when one is configured. */
   connectorRelease?: ConnectorUpdateRelease;
 };

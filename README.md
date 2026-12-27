@@ -38,8 +38,8 @@ That is the whole setup:
 3. **It runs.** It asks each agent's own status command whether it is signed
    in, tells Octomerge, and waits for turns: your chats run their agent here
    while it runs. It prints a line when a turn starts and ends, never what the
-   turn was asked. Stop it with Ctrl+C. While the computer sleeps, its chats
-   wait.
+   turn was asked. Stop it with Ctrl+C. While turns run, the computer doesn't
+   go to sleep by itself ([Staying awake](#staying-awake)).
 
 Then [sign in to each agent](#sign-in-to-the-agents) you want to use, once.
 Otti Connect checks the agents again every three minutes, and at once when
@@ -150,6 +150,24 @@ relays a sign-in code: you run each agent's own sign-in yourself.
 
 [HOW-IT-RUNS.md](HOW-IT-RUNS.md) has these facts on one page, agent by agent.
 
+## Staying awake
+
+While turns run, Otti Connect keeps the computer from going to sleep by itself,
+on battery too: a computer that sleeps loses the turns that run there. The
+screen may turn off. Closing a laptop's lid, or choosing Sleep, still puts it to
+sleep. A turn whose chat only waits, for you, another agent or a time, doesn't
+keep it awake. Half a minute after the last turn the computer may sleep again,
+and at once when Otti Connect stops.
+
+It is on by default. Turn it off with **Keep awake while agents work** in
+Settings → Your agents, or with `--no-keep-awake`. It is one setting of the
+computer, saved in `~/.local/share/otti-computer/settings.json`: Octomerge's
+other programs there follow it too.
+
+It works on macOS, in WSL, where it keeps Windows awake, and on a Linux desktop
+with GNOME, KDE Plasma, Xfce, Cinnamon, MATE or Budgie. A server or a container
+doesn't go to sleep by itself: there it does nothing.
+
 ## Commands
 
 | Command | |
@@ -174,6 +192,8 @@ cached.)
 | `--no-open` | Doesn't open the approval page in the browser |
 | `--auto-update` | Enables automatic updates when idle (default for published releases; saved in `<config-dir>/updates/settings.json`) |
 | `--no-auto-update` | Turns automatic updates off (saved for later starts) |
+| `--no-keep-awake` | Lets the computer go to sleep by itself while agents work on it (saved for the computer, [Staying awake](#staying-awake)) |
+| `--keep-awake` | Keeps it awake while they do, which is the default |
 
 `install` also takes `--platform <os/arch>` (such as `linux/arm64`), which
 installs the agents for another platform without running them, and

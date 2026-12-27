@@ -66,6 +66,10 @@ Options:
   --no-open           Don't open the approval page in a browser
   --auto-update       Update automatically when idle (default for published releases)
   --no-auto-update    Turn automatic updates off (saved for later starts)
+  --no-keep-awake     Let this computer go to sleep by itself while agents work on it:
+                      one setting for Octomerge's programs here, which Octomerge
+                      changes as well (Settings → Your agents)
+  --keep-awake        Keep it awake while they do (the default)
   -h, --help          Show this help
   -v, --version       Show the version
 
@@ -86,6 +90,7 @@ type Options = {
   agentsDir: string;
   open: boolean;
   autoUpdate?: boolean;
+  keepAwake?: boolean;
   platform?: Target;
   binDir?: string;
 };
@@ -97,6 +102,7 @@ function parseArgs(args: readonly string[]): Options {
   const values: { baseUrl?: string; label?: string; configDir?: string; agentsDir?: string; platform?: string; binDir?: string } = {};
   let open = true;
   let autoUpdate: boolean | undefined;
+  let keepAwake: boolean | undefined;
   const names: Record<string, keyof typeof values> = {
     "--base-url": "baseUrl",
     "--label": "label",
@@ -116,6 +122,10 @@ function parseArgs(args: readonly string[]): Options {
     }
     if (arg === "--auto-update" || arg === "--no-auto-update") {
       autoUpdate = arg === "--auto-update";
+      continue;
+    }
+    if (arg === "--keep-awake" || arg === "--no-keep-awake") {
+      keepAwake = arg === "--keep-awake";
       continue;
     }
     const option = /^(--[a-z-]+)(?:=(.*))?$/s.exec(arg);
@@ -148,6 +158,7 @@ function parseArgs(args: readonly string[]): Options {
     agentsDir: values.agentsDir !== undefined ? resolveConfigDir(values.agentsDir) : fromEnv ? resolveConfigDir(fromEnv) : join(configDir, "agents"),
     open,
     ...(autoUpdate !== undefined ? { autoUpdate } : {}),
+    ...(keepAwake !== undefined ? { keepAwake } : {}),
     ...(platform ? { platform } : {}),
     ...(values.binDir !== undefined ? { binDir: resolveConfigDir(values.binDir) } : {}),
   };
@@ -238,6 +249,7 @@ async function start(options: Options): Promise<number> {
       hostId: saved?.hostId,
       failures,
       autoUpdate: policy.enabled && isUpdateChild(),
+      ...(options.keepAwake !== undefined ? { keepAwake: options.keepAwake } : {}),
     }).run();
   } finally {
     releaseLock();

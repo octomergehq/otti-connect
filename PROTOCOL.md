@@ -204,8 +204,8 @@ agents).
 - `platform` (`darwin arm64`, `linux x64`, …), `connector` (`{name, version,
   protocol, contentDigest?, commands?}`: `contentDigest` is the digest of the
   release it was built from, as in `hello`; `commands` names the optional
-  commands it takes, now only `check_agents`, and the server sends it no
-  other), and `hostApi`, the version the connector speaks.
+  commands it takes, `check_agents` and `keep_awake`, and the server sends it
+  no other), and `hostApi`, the version the connector speaks.
 - `agents`: an `AgentReport` for each agent the connector drives: `kind`,
   `installed`, `version` (as the agent's own program says it), `signedIn` (as
   the agent's own status command says it: `true`, `false`, or `null` when it
@@ -218,7 +218,7 @@ agents).
 ### Poll
 
 `POST /api/agent-hosts/connector/poll` `{hostId, agents?, agentsChecked?,
-agentsCheck?, turns}` is a long poll: the server answers within
+agentsCheck?, keepAwake?, turns}` is a long poll: the server answers within
 `POLL_WAIT_MS` (25 s), and at once when it has commands. A connector keeps
 one poll at a time, and builds each after it handled the previous answer's
 commands. It sends `agents` when they changed since the server last took
@@ -233,8 +233,15 @@ accepts its `start` until the server acknowledged its exit: `runId`,
 `running`, `stopping` once the connector has its `cancel`, `exited` once its
 process exited. A running turn a poll leaves out, the server takes for lost.
 
-The answer is `{commands, outputBytes, connectorRelease?}`. The commands come in order (a turn's
-`start` before its inputs):
+A connector that takes `keep_awake` keeps its computer from going to sleep by
+itself while turns run there, and says how that stands in every poll's
+`keepAwake`: `{on, awakeSince, askedAt}`, the computer's setting, since when
+it is kept awake now (`null` while it isn't) and the `at` of the last
+`keep_awake` it took (`null` when it took none), or `null` for a computer that
+needs nothing, as one that doesn't go to sleep by itself.
+
+The answer is `{commands, outputBytes, waitingTurns?, connectorRelease?}`. The
+commands come in order (a turn's `start` before its inputs):
 
 - `start {runId}`: start a turn process (`otti-connect turn`) with piped
   standard streams. A connector starts each run once: a `start` for a run it
@@ -259,6 +266,16 @@ The answer is `{commands, outputBytes, connectorRelease?}`. The commands come in
   gets another check after it. `id` is opaque; a newer request replaces one
   not yet answered, and the server sends a request for a couple of minutes
   at most.
+- `keep_awake {on, at}`, only to a connector whose `connector.commands` list
+  it: turn the computer's setting on or off, as the person did in Octomerge
+  (Settings → Your agents) at `at`, by the server's clock. Take each once, and
+  ignore one that isn't newer than the last one taken: the computer's setting
+  may have changed since. The server sends it until the polls report its `at`,
+  or a later one, as `keepAwake.askedAt`, for a couple of minutes at most.
+
+`waitingTurns`, for a connector that takes `keep_awake`, names those of the
+poll's turns whose conversation only waits now, for a person, another agent or
+a time: they don't keep the computer awake.
 
 `outputBytes` has, for each turn the poll named that the server still has,
 the bytes of its output the server holds: the connector sends what follows
@@ -325,7 +342,7 @@ Errors are JSON `{error, code}`, and `error` is written for the person.
 ← 201 {"requestId":"5b1e…","deviceCode":"…","userCode":"K7QD-4XNM","verificationUri":"https://octomerge.dev/auth","verificationUriComplete":"https://octomerge.dev/auth?code=K7QD-4XNM","expiresAt":"…","intervalMs":5000}
 → POST /api/auth/device/poll/5b1e… {"deviceCode":"…"}
 ← 200 {"status":"approved","credentialId":"…","scopes":["agents"],"token":"…"}
-→ POST /api/agent-hosts/connector/register {"hostApi":1,"label":"mac-mini","platform":"darwin arm64","connector":{"name":"otti-connect","version":"1.0.0","contentDigest":"…","protocol":1,"commands":["check_agents"]},"agents":[{"kind":"claude-code","installed":true,"version":"2.1.354","signedIn":true,"models":["sonnet","opus","haiku"]},{"kind":"codex","installed":true,"version":"0.177.3","signedIn":false,"detail":"…"},{"kind":"antigravity","installed":false,"detail":"…"}]}
+→ POST /api/agent-hosts/connector/register {"hostApi":1,"label":"mac-mini","platform":"darwin arm64","connector":{"name":"otti-connect","version":"1.0.0","contentDigest":"…","protocol":1,"commands":["check_agents","keep_awake"]},"agents":[{"kind":"claude-code","installed":true,"version":"2.1.354","signedIn":true,"models":["sonnet","opus","haiku"]},{"kind":"codex","installed":true,"version":"0.177.3","signedIn":false,"detail":"…"},{"kind":"antigravity","installed":false,"detail":"…"}]}
 ← 200 {"hostId":"7f3c…","label":"mac-mini","hostApi":1}
 → POST /api/agent-hosts/connector/poll {"hostId":"7f3c…","turns":[]}
 ← 200 {"commands":[{"type":"start","runId":"cli-3f2a…"},{"type":"input","runId":"cli-3f2a…","seq":1,"data":"{\"type\":\"start\",…}\n","eof":false}],"outputBytes":{}}
