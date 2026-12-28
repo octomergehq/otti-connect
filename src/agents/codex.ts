@@ -11,7 +11,7 @@ import { agentCommand, pinnedProgram, type Program } from "./pinned";
  * Codex's own apps drive it. The client's tools are the thread's dynamic
  * tools: Codex asks for each call in an `item/tool/call` request, answered
  * with the call's result. The conversation's files are not on this machine:
- * its shell tools are off and its sandbox is read-only. The `codex` is Otti
+ * its shell tools are off and its sandbox is read-only. The `codex` is Octomerge
  * Connect's pinned install in the agents folder (src/install.ts);
  * OTTI_CONNECT_CODEX names another, for development and tests.
  */
@@ -21,7 +21,7 @@ export const CODEX_REMOVED_ENV = ["OPENAI_API_KEY", "OPENAI_BASE_URL", "CODEX_AP
 /** Items that are Codex's own tool calls. */
 const OWN_CALLS = new Set(["commandExecution", "fileChange", "mcpToolCall", "webSearch", "imageGeneration", "imageView", "collabAgentToolCall"]);
 
-/** The `codex` a turn runs: OTTI_CONNECT_CODEX (a path, or a name on the PATH), else Otti Connect's pinned install. */
+/** The `codex` a turn runs: OTTI_CONNECT_CODEX (a path, or a name on the PATH), else Octomerge Connect's pinned install. */
 export function locateCodex(): Program | null {
   const custom = process.env.OTTI_CONNECT_CODEX;
   if (custom) {
@@ -145,7 +145,7 @@ const inputItems = ({ text, images }: Input) => [
 export const codexAgent: AgentFactory = async ({ start, emit, cwd }) => {
   const codex = locateCodex();
   if (!codex) {
-    emit({ type: "error", code: "cli_missing", message: "Codex isn't installed for Otti Connect on this computer. Otti Connect installs it when it starts (`otti-connect install` installs it now); then send the message again." });
+    emit({ type: "error", code: "cli_missing", message: "Codex isn't installed for Octomerge Connect on this computer. Octomerge Connect installs it when it starts (`otti-connect install` installs it now); then send the message again." });
     return endedTurn(127);
   }
   // Fast mode is the turn's own choice: a person who turned it off in their Codex settings may still ask for it here.
@@ -245,7 +245,7 @@ export const codexAgent: AgentFactory = async ({ start, emit, cwd }) => {
           return end({
             type: "error",
             code: "agent_failed",
-            message: `Codex doesn't offer Daybreak for ${start.agent.model ?? "its default model"} on the computer Otti Connect runs on: OpenAI has to approve the ChatGPT account it is signed in to there. Turn Daybreak off, or sign Codex in to an approved account, then send the message again.`,
+            message: `Codex doesn't offer Daybreak for ${start.agent.model ?? "its default model"} on the computer Octomerge Connect runs on: OpenAI has to approve the ChatGPT account it is signed in to there. Turn Daybreak off, or sign Codex in to an approved account, then send the message again.`,
           });
         // An account that takes no program without Daybreak has it on whatever the turn asks for.
         cyberAccessProgram = !start.agent.daybreak && programs?.includes(STANDARD_PROGRAM) ? STANDARD_PROGRAM : daybreak;
@@ -265,7 +265,7 @@ export const codexAgent: AgentFactory = async ({ start, emit, cwd }) => {
             type: "error",
             code: auth ? "not_signed_in" : "agent_failed",
             message: auth
-              ? `Codex is not signed in on the computer Otti Connect runs on (${error}). Sign in there with \`${agentCommand("codex", "login", codex)}\` in a terminal, then send the message again.`
+              ? `Codex is not signed in on the computer Octomerge Connect runs on (${error}). Sign in there with \`${agentCommand("codex", "login", codex)}\` in a terminal, then send the message again.`
               : `Codex could not start its thread: ${error}`,
           });
         }

@@ -34,7 +34,7 @@ import { CLAUDE_CODE, CODEX, NPM_REGISTRY, PINNED_AGENTS } from "./versions";
  * The agents installer: makes sure the pinned agents (src/versions.ts) are in
  * the agents folder, one folder per agent and version.
  *
- * - Claude Code (the Agent SDK with what Otti Connect loads with it) and
+ * - Claude Code (the Agent SDK with what Octomerge Connect loads with it) and
  *   Codex come from npm's public registry, `npm ci --prefix <folder>` with
  *   the lock this release brings (src/agents/locks.ts): npm installs the
  *   packages it names, checks each against its SHA-512 and looks for nothing
@@ -71,7 +71,7 @@ export type InstallOutcome = {
   kind: AgentKind;
   /**
    * `present`: installed before; `installed`: just now; `override`: an
-   * `OTTI_CONNECT_*` variable names another program, so Otti Connect's own
+   * `OTTI_CONNECT_*` variable names another program, so Octomerge Connect's own
    * isn't installed; `unsupported`: no pinned build for this platform;
    * `failed`: with the reason in `detail`.
    */
@@ -114,7 +114,7 @@ export async function installAgents(options: InstallOptions): Promise<InstallOut
   for (const kind of AGENT_KINDS) {
     const variable = foreign ? undefined : overrideOf(kind);
     const unsupported = unsupportedReason(kind, target);
-    if (variable) outcomes.set(kind, { kind, state: "override", reason: `${variable} is set: Otti Connect runs what it names instead of installing its own copy.` });
+    if (variable) outcomes.set(kind, { kind, state: "override", reason: `${variable} is set: Octomerge Connect runs what it names instead of installing its own copy.` });
     else if (unsupported) outcomes.set(kind, { kind, state: "unsupported", detail: unsupported, reason: unsupported });
     else if (complete(kind, options.dir, target) === true) outcomes.set(kind, { kind, state: "present", folder: versionDir(kind, options.dir) });
     else missing.push(kind);
@@ -137,10 +137,10 @@ export async function installAgents(options: InstallOptions): Promise<InstallOut
     let introduced = false;
     for (const kind of missing) {
       if (options.signal?.aborted) {
-        outcomes.set(kind, failure(kind, "Otti Connect stopped before it installed it."));
+        outcomes.set(kind, failure(kind, "Octomerge Connect stopped before it installed it."));
         continue;
       }
-      // Another Otti Connect may have installed it while this one waited for the lock.
+      // Another Octomerge Connect may have installed it while this one waited for the lock.
       const state = complete(kind, options.dir, target);
       if (state === true) {
         outcomes.set(kind, { kind, state: "present", folder: versionDir(kind, options.dir) });
@@ -148,7 +148,7 @@ export async function installAgents(options: InstallOptions): Promise<InstallOut
       }
       if (options.intro && !introduced) options.say(options.intro);
       introduced = true;
-      if (state === "changed") options.say(`${nameOf(kind)} in ${versionDir(kind, options.dir)} changed since Otti Connect installed it (it may have updated itself): installing it again.`);
+      if (state === "changed") options.say(`${nameOf(kind)} in ${versionDir(kind, options.dir)} changed since Octomerge Connect installed it (it may have updated itself): installing it again.`);
       outcomes.set(kind, await installOne(kind, options, target, foreign));
     }
     if (options.prune && !options.signal?.aborted) sweep(options.dir, true, options.say);
@@ -184,7 +184,7 @@ function programSizes(kind: AgentKind, folder: string, target: Target): Record<s
  * The pinned version is installed for the platform (true), it isn't
  * (false), or its programs aren't the ones installed (`changed`: agy updates
  * itself when it is run where it can write, as by a person signing in with
- * Otti Connect's copy).
+ * Octomerge Connect's copy).
  */
 function complete(kind: AgentKind, dir: string, target: Target): boolean | "changed" {
   const folder = installedDir(kind, dir, target);
@@ -229,7 +229,7 @@ function sweep(dir: string, versions: boolean, say: (line: string) => void): voi
       if (!name.startsWith(".") && !versions) continue;
       try {
         removeTree(join(parent, name));
-        if (!name.startsWith(".")) say(`Removed ${AGENT_NAMES[kind]} ${name}: this version of Otti Connect runs ${versionOf(kind)}.`);
+        if (!name.startsWith(".")) say(`Removed ${AGENT_NAMES[kind]} ${name}: this version of Octomerge Connect runs ${versionOf(kind)}.`);
       } catch (error) {
         say(`Couldn't remove ${join(parent, name)}: ${(error as Error).message}`);
       }
@@ -237,12 +237,12 @@ function sweep(dir: string, versions: boolean, say: (line: string) => void): voi
   }
 }
 
-/** Waits for the agents folder's install lock while another live Otti Connect holds it. */
+/** Waits for the agents folder's install lock while another live Octomerge Connect holds it. */
 async function installLock(dir: string, say: (line: string) => void, signal?: AbortSignal): Promise<() => void> {
   try {
     mkdirSync(dir, { recursive: true });
   } catch (error) {
-    throw new InstallError(`Otti Connect can't create ${dir}: ${(error as NodeJS.ErrnoException).code ?? (error as Error).message}`);
+    throw new InstallError(`Octomerge Connect can't create ${dir}: ${(error as NodeJS.ErrnoException).code ?? (error as Error).message}`);
   }
   let told = false;
   for (;;) {
@@ -253,10 +253,10 @@ async function installLock(dir: string, say: (line: string) => void, signal?: Ab
       throw new InstallError((error as Error).message);
     }
     if ("release" in lock) return lock.release;
-    if (!told) say(`Another Otti Connect (process ${lock.holder}) is installing agents in ${dir}: waiting for it to finish.`);
+    if (!told) say(`Another Octomerge Connect (process ${lock.holder}) is installing agents in ${dir}: waiting for it to finish.`);
     told = true;
     await sleep(1_000, signal);
-    if (signal?.aborted) throw new InstallError("Otti Connect stopped while it waited for another one's install.");
+    if (signal?.aborted) throw new InstallError("Octomerge Connect stopped while it waited for another one's install.");
   }
 }
 
@@ -297,7 +297,7 @@ async function installOne(kind: AgentKind, options: InstallOptions, target: Targ
     } catch {
       // The next install removes it.
     }
-    const reason = options.signal?.aborted ? "Otti Connect stopped before the install finished." : (error as Error).message;
+    const reason = options.signal?.aborted ? "Octomerge Connect stopped before the install finished." : (error as Error).message;
     options.say(`Couldn't install ${nameOf(kind)}: ${reason}`);
     return failure(kind, reason);
   } finally {
@@ -307,14 +307,14 @@ async function installOne(kind: AgentKind, options: InstallOptions, target: Targ
 
 /** An agent that isn't installed, and why: the next start tries again. */
 function failure(kind: AgentKind, reason: string): InstallOutcome {
-  return { kind, state: "failed", reason, detail: `Otti Connect couldn't install ${nameOf(kind)}: ${reason} It tries again when it starts next.` };
+  return { kind, state: "failed", reason, detail: `Octomerge Connect couldn't install ${nameOf(kind)}: ${reason} It tries again when it starts next.` };
 }
 
 // ---------------------------------------------------------------------------
 // npm: Claude Code and Codex
 // ---------------------------------------------------------------------------
 
-/** npm: the one that started Otti Connect (`npx`), the one beside this Node.js, or the one on the PATH. */
+/** npm: the one that started Octomerge Connect (`npx`), the one beside this Node.js, or the one on the PATH. */
 function locateNpm(): { file: string; args: string[] } | null {
   const bin = dirname(process.execPath);
   for (const path of [process.env.npm_execpath, join(bin, "..", "lib", "node_modules", "npm", "bin", "npm-cli.js"), join(bin, "node_modules", "npm", "bin", "npm-cli.js")])
@@ -334,7 +334,7 @@ function npmEnvironment(): Record<string, string> {
 
 async function installFromNpm(kind: NpmAgent, temp: string, target: Target, foreign: boolean, signal?: AbortSignal): Promise<void> {
   const npm = locateNpm();
-  if (!npm) throw new InstallError(`npm isn't on this computer, and Otti Connect installs ${AGENT_NAMES[kind]} with it. Install Node.js with npm, then start Otti Connect again.`);
+  if (!npm) throw new InstallError(`npm isn't on this computer, and Octomerge Connect installs ${AGENT_NAMES[kind]} with it. Install Node.js with npm, then start Octomerge Connect again.`);
   const packages: Record<string, string> = kind === "claude-code" ? CLAUDE_CODE.packages : CODEX.packages;
   const cache = join(temp, ".npm-cache");
   const lock = AGENT_LOCKS[kind];
@@ -406,7 +406,7 @@ function npmFailure(output: string, code: number | null): string {
     .map((line) => line.replace(/^npm (?:ERR!|error)\s*/, ""))
     .filter((line) => line && !/[\\/]_logs[\\/]\S+\.log$/.test(line));
   const errorCode = errors.map((line) => /^code (\S+)/.exec(line)?.[1]).find(Boolean);
-  if (errorCode === "EINTEGRITY") return "a package that npm downloaded doesn't match the SHA-512 Otti Connect pins for it, so nothing was installed.";
+  if (errorCode === "EINTEGRITY") return "a package that npm downloaded doesn't match the SHA-512 Octomerge Connect pins for it, so nothing was installed.";
   const message = errors.filter((line) => !/^(code|errno|syscall|path|dest|A complete log|Log files were not written|You can rerun)\b/i.test(line)).slice(0, 2).join(" ");
   if (!errorCode && (/^Exit handler never called/i.test(message) || (!message && /^npm (?:ERR!|error) A complete log of this run/im.test(output)))) return NPM_STOPPED;
   const what = `npm install failed${errorCode ? ` (${errorCode})` : code !== null ? ` (exit code ${code})` : ""}`;
@@ -427,7 +427,7 @@ async function installAntigravity(temp: string, target: Target, foreign: boolean
     progress.text = `downloaded ${Math.round(bytes / 1e6)}${total ? ` of ${Math.round(total / 1e6)}` : ""} MB of ${AGENT_NAMES.antigravity}`;
   });
   if (sha512 !== archive.sha512)
-    throw new InstallError(`the download from ${archive.url} doesn't match the SHA-512 Otti Connect pins for it (${sha512.slice(0, 16)}… instead of ${archive.sha512.slice(0, 16)}…), so it wasn't installed.`);
+    throw new InstallError(`the download from ${archive.url} doesn't match the SHA-512 Octomerge Connect pins for it (${sha512.slice(0, 16)}… instead of ${archive.sha512.slice(0, 16)}…), so it wasn't installed.`);
   const agy = join(temp, "agy");
   if (!(await unpackFile(file, "antigravity", agy))) throw new InstallError("Google's archive holds no program `antigravity`.");
   rmSync(file);
@@ -711,7 +711,7 @@ export function linkPrograms(binDir: string, dir: string, target: Target = curre
     if (!program || !existsSync(program)) continue;
     const link = join(binDir, COMMAND_NAMES[kind]);
     try {
-      if (!lstatSync(link).isSymbolicLink()) throw new InstallError(`${link} is there already and isn't a link, so Otti Connect leaves it.`);
+      if (!lstatSync(link).isSymbolicLink()) throw new InstallError(`${link} is there already and isn't a link, so Octomerge Connect leaves it.`);
       unlinkSync(link);
     } catch (error) {
       if (error instanceof InstallError) throw error;

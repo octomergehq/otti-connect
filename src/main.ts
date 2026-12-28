@@ -49,7 +49,7 @@ Commands:
             turns it sends (the default). Installs the agents first if they
             aren't installed, and signs the computer in if it isn't
   status    Show the agents and their sign-ins, without connecting
-  install   Install the agents this version of Otti Connect runs, without connecting
+  install   Install the agents this version of Octomerge Connect runs, without connecting
   logout    Forget this computer's sign-in to Octomerge, and revoke it there
   turn      Run one turn, speaking the connector protocol on stdin and stdout
 
@@ -147,7 +147,7 @@ function parseArgs(args: readonly string[]): Options {
   if ((values.platform !== undefined || values.binDir !== undefined) && command !== "install")
     throw new UsageError(`${values.platform !== undefined ? "--platform" : "--bin-dir"} goes with \`${CONNECTOR.name} install\`.`);
   const platform = values.platform !== undefined ? parseTarget(values.platform) : undefined;
-  if (platform === null) throw new UsageError(`--platform ${values.platform} isn't a platform Otti Connect installs agents for: linux/amd64, linux/arm64, darwin/amd64 or darwin/arm64.`);
+  if (platform === null) throw new UsageError(`--platform ${values.platform} isn't a platform Octomerge Connect installs agents for: linux/amd64, linux/arm64, darwin/amd64 or darwin/arm64.`);
   const configDir = values.configDir !== undefined ? resolveConfigDir(values.configDir) : defaultConfigDir();
   const fromEnv = process.env.OTTI_CONNECT_AGENTS_DIR;
   return {
@@ -214,12 +214,12 @@ async function start(options: Options): Promise<number> {
   try {
     // A sign-in that can't be saved fails here, before anybody approves a code.
     if (!saved?.token) assertConfigWritable(options.configDir);
-    say(`Otti Connect ${CONNECTOR.version} on ${process.platform} ${process.arch}, for ${baseUrl}`);
+    say(`Octomerge Connect ${CONNECTOR.version} on ${process.platform} ${process.arch}, for ${baseUrl}`);
     // No turn runs yet, so older versions of the agents can go once the new ones are in place.
     const { outcomes, stopped } = await installStoppable({
       dir: options.agentsDir,
       prune: true,
-      intro: `Otti Connect runs the agents at the versions Octomerge tests with it, installed once in ${shellPath(options.agentsDir)}; any you installed yourself stay as they are.`,
+      intro: `Octomerge Connect runs the agents at the versions Octomerge tests with it, installed once in ${shellPath(options.agentsDir)}; any you installed yourself stay as they are.`,
     });
     if (stopped) return stopped === "SIGINT" ? 130 : 143;
     const failures = new Map(outcomes.filter((outcome) => outcome.state === "failed").map((outcome) => [outcome.kind, outcome.detail ?? ""] as const));
@@ -258,7 +258,7 @@ async function start(options: Options): Promise<number> {
 
 async function status(options: Options): Promise<number> {
   const saved = readConnectConfig(options.configDir);
-  say(`Otti Connect ${CONNECTOR.version} (connector protocol ${PROTOCOL_VERSION}, agent host API ${HOST_API_VERSION}) on ${process.platform} ${process.arch}`);
+  say(`Octomerge Connect ${CONNECTOR.version} (connector protocol ${PROTOCOL_VERSION}, agent host API ${HOST_API_VERSION}) on ${process.platform} ${process.arch}`);
   const holder = lockHolder(options.configDir);
   if (saved?.token)
     say(
@@ -266,20 +266,20 @@ async function status(options: Options): Promise<number> {
     );
   else say(`Not signed in to Octomerge: \`${CONNECTOR.name}\` signs this computer in and connects it.`);
   const agents = await detectAgents();
-  say(["", `The agents Otti Connect runs, in ${shellPath(options.agentsDir)}:`, ...describeAgents(agents).map((line) => `  ${line}`), ""].join("\n"));
+  say(["", `The agents Octomerge Connect runs, in ${shellPath(options.agentsDir)}:`, ...describeAgents(agents).map((line) => `  ${line}`), ""].join("\n"));
   return 0;
 }
 
 async function install(options: Options): Promise<number> {
   const target = options.platform ?? currentTarget();
   const foreign = !sameTarget(target, currentTarget());
-  say(`Otti Connect ${CONNECTOR.version}: the agents it runs${foreign ? ` on ${targetLabel(target)}` : ""}, in ${options.agentsDir}`);
-  // A running Otti Connect may use the older versions: it removes them itself when it starts next.
+  say(`Octomerge Connect ${CONNECTOR.version}: the agents it runs${foreign ? ` on ${targetLabel(target)}` : ""}, in ${options.agentsDir}`);
+  // A running Octomerge Connect may use the older versions: it removes them itself when it starts next.
   const holder = foreign ? null : lockHolder(options.configDir);
   const { outcomes, stopped } = await installStoppable({ dir: options.agentsDir, target, prune: !holder });
   if (stopped) return stopped === "SIGINT" ? 130 : 143;
   say(["", ...describeOutcomes(outcomes).map((line) => `  ${line}`)].join("\n"));
-  if (holder) say(`\nOtti Connect runs with these agents now (process ${holder}): it removes older versions of them when it starts next.`);
+  if (holder) say(`\nOctomerge Connect runs with these agents now (process ${holder}): it removes older versions of them when it starts next.`);
   if (options.binDir) {
     try {
       const links = linkPrograms(options.binDir, options.agentsDir, target);
@@ -312,7 +312,7 @@ async function logout(options: Options): Promise<number> {
   else if (revocation.outcome === "invalid") say(`Signed out: the sign-in of ${computer} no longer worked at ${saved.baseUrl}, and it is forgotten here.`);
   else say(`The sign-in is forgotten here, but ${saved.baseUrl} couldn't revoke it (${revocation.error}). Forget ${computer} under Settings → Your agents, which revokes it.`);
   const holder = lockHolder(options.configDir);
-  if (holder) say(`Otti Connect still runs with this sign-in (process ${holder}); stop it, or it asks for a new sign-in.`);
+  if (holder) say(`Octomerge Connect still runs with this sign-in (process ${holder}); stop it, or it asks for a new sign-in.`);
   return 0;
 }
 
@@ -331,7 +331,7 @@ async function main(): Promise<number> {
     return 64;
   }
   if (process.platform === "win32" && options.command !== "help" && options.command !== "version") {
-    process.stderr.write(`${CONNECTOR.name}: Otti Connect doesn't run on Windows yet. Run it in WSL (the Windows Subsystem for Linux), where it works as on Linux.\n`);
+    process.stderr.write(`${CONNECTOR.name}: Octomerge Connect doesn't run on Windows yet. Run it in WSL (the Windows Subsystem for Linux), where it works as on Linux.\n`);
     return 1;
   }
   // The agents folder of this process and of the turns it starts.

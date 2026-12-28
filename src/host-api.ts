@@ -205,7 +205,7 @@ export const CHECK_AGENTS_COMMAND = "check_agents" satisfies HostCommand["type"]
 export const KEEP_AWAKE_COMMAND = "keep_awake" satisfies HostCommand["type"];
 
 /**
- * A release of Otti Connect the server targets for automatic updates. The
+ * A release of Octomerge Connect the server targets for automatic updates. The
  * connector downloads `tarball` (on `registry`'s origin), checks its SHA-512
  * `integrity`, stages it privately, and restarts into it once no turns run.
  */
@@ -239,7 +239,7 @@ export type PollResponse = {
    * that takes `keep_awake`; none without it.
    */
   waitingTurns?: string[];
-  /** The Otti Connect release this Octomerge targets, when one is configured. */
+  /** The Octomerge Connect release this Octomerge targets, when one is configured. */
   connectorRelease?: ConnectorUpdateRelease;
 };
 

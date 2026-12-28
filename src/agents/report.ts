@@ -11,9 +11,9 @@ import { CODEX_REMOVED_ENV, codexModelOptions, locateCodex } from "./codex";
 import { AGENT_NAMES, agentCommand, overrideOf, type Program, targetLabel, currentTarget, unsupportedReason } from "./pinned";
 
 /**
- * What Otti Connect tells Octomerge about the agents on this computer: for
+ * What Octomerge Connect tells Octomerge about the agents on this computer: for
  * each, whether it can run it, its version, and whether it is signed in, as
- * the agent's own status command says. The agents are Otti Connect's pinned
+ * the agent's own status command says. The agents are Octomerge Connect's pinned
  * copies (src/install.ts), and it runs only their own commands (`--version`,
  * `claude auth status`, `codex login status`, `codex debug models`,
  * `agy models`), with the environment a turn gives them (no API keys), and
@@ -31,13 +31,13 @@ const OUTPUT_MAX = 65_536;
 const CODEX_CATALOG_MAX = 16 * 1024 * 1024;
 /** Claude Code's model aliases, which Octomerge offers for it. */
 const CLAUDE_MODELS = ["sonnet", "opus"];
-/** Codex models Otti Connect offers for it. */
+/** Codex models Octomerge Connect offers for it. */
 const CODEX_MODELS = ["gpt-6.2-sol", "gpt-6.3-astra"];
 /** Codex models it offers to an account that has OpenAI's Daybreak for them: most approved accounts don't have it for the newer CODEX_MODELS. */
 const CODEX_DAYBREAK_MODELS = ["gpt-6-sol"];
 /** Effort suffix on `agy models` IDs (e.g. `gemini-4-neon-high` → `gemini-4-neon`). */
 const ANTIGRAVITY_MODEL_EFFORT = /-(?:low|medium|high|xhigh|max)$/;
-/** Antigravity models Otti Connect offers: Carbon and Neon only (`agy models` lists many more). */
+/** Antigravity models Octomerge Connect offers: Carbon and Neon only (`agy models` lists many more). */
 const ANTIGRAVITY_ALLOWED_MODEL = /^gemini-\d+(?:\.\d+)*-(?:carbon|neon)$/;
 
 /** What the installer found at this start: why an agent it couldn't install isn't there. */
@@ -147,7 +147,7 @@ function antigravitySignedIn(result: CommandResult): boolean | null {
 /** A Linux without a display (a server, a container): a sign-in there can't open a browser. */
 const headless = () => process.platform === "linux" && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY;
 
-/** An agent Otti Connect can't run: why, and what to do. */
+/** An agent Octomerge Connect can't run: why, and what to do. */
 function notInstalled(kind: AgentKind, context: ReportContext): AgentReport {
   const pin = PINNED_AGENTS[kind];
   const variable = overrideOf(kind);
@@ -157,9 +157,9 @@ function notInstalled(kind: AgentKind, context: ReportContext): AgentReport {
     (variable === "OTTI_CONNECT_HOME"
       ? `OTTI_CONNECT_HOME names ${process.env.OTTI_CONNECT_HOME}, which doesn't hold the Claude Agent SDK with @modelcontextprotocol/sdk and zod beside it.`
       : variable === "OTTI_CONNECT_CLAUDE"
-        ? "OTTI_CONNECT_CLAUDE is set, so Otti Connect doesn't install Claude Code, and the Claude Agent SDK that runs it isn't installed: name a folder that holds it with OTTI_CONNECT_HOME."
+        ? "OTTI_CONNECT_CLAUDE is set, so Octomerge Connect doesn't install Claude Code, and the Claude Agent SDK that runs it isn't installed: name a folder that holds it with OTTI_CONNECT_HOME."
         : variable
-          ? `${variable} names ${process.env[variable]}, which isn't a program Otti Connect can run.`
+          ? `${variable} names ${process.env[variable]}, which isn't a program Octomerge Connect can run.`
           : `\`otti-connect start\` installs ${AGENT_NAMES[kind]} ${pin.version} (a ${pin.downloadMB} MB download), and so does \`otti-connect install\`.`);
   return { kind, installed: false, detail };
 }
@@ -269,7 +269,7 @@ async function antigravityReport(context: ReportContext): Promise<AgentReport> {
 /** The three agents, checked at once: at most MODELS_TIMEOUT_MS. */
 export async function detectAgents(context: ReportContext = {}): Promise<AgentReport[]> {
   const safe = (kind: AgentKind, check: (context: ReportContext) => Promise<AgentReport>) =>
-    check(context).catch((error): AgentReport => ({ kind, installed: false, detail: `Otti Connect couldn't check ${AGENT_LABELS[kind]}: ${String((error as Error)?.message ?? error).slice(0, 300)}` }));
+    check(context).catch((error): AgentReport => ({ kind, installed: false, detail: `Octomerge Connect couldn't check ${AGENT_LABELS[kind]}: ${String((error as Error)?.message ?? error).slice(0, 300)}` }));
   return Promise.all([safe("claude-code", claudeReport), safe("codex", codexReport), safe("antigravity", antigravityReport)]);
 }
 

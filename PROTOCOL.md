@@ -2,7 +2,7 @@
 
 How Octomerge drives one turn of a coding agent through a connector: a
 program that runs where the person's agent is installed and signed in, such
-as Otti Connect (`otti-connect`). The connector speaks this protocol with
+as Octomerge Connect (`otti-connect`). The connector speaks this protocol with
 Octomerge (the client) and the agent's own protocol with the agent. Nothing
 the agent speaks reaches the client, and the client's tools reach the agent
 only as calls the client answers. Any program that speaks this protocol can
@@ -12,7 +12,7 @@ The types are in [`src/protocol.ts`](src/protocol.ts), a file without imports.
 
 ## Transport
 
-- One connector process serves one turn (Otti Connect: `otti-connect turn`).
+- One connector process serves one turn (Octomerge Connect: `otti-connect turn`).
 - The client writes to the connector's standard input and reads its standard
   output: UTF-8 JSON, one object per line, each line at most 32 MiB. The
   connector writes nothing else to its standard output; its log goes to
@@ -73,7 +73,7 @@ SIGTERM.
   turn of a conversation. The files the agent works on are never on this
   machine: its own file and shell tools are off, and it does that work with
   the client's tools. It runs in an empty folder of its own, which `folder`
-  names (Otti Connect: `$TMPDIR/otti-connect/<folder>`).
+  names (Octomerge Connect: `$TMPDIR/otti-connect/<folder>`).
 - `session` continues the agent's session of an earlier turn, as that turn's
   `session` event named it. Without it, the agent starts a new session.
 - `instructions` are appended to the agent's own system prompt. The connector
@@ -167,7 +167,7 @@ How a connector connects a computer to Octomerge itself, with no other
 Octomerge program on it, and runs turns there: the computer becomes one of the
 person's **agent hosts**. Version 1; the types are in
 [`src/host-api.ts`](src/host-api.ts), whose only import is `src/protocol.ts`'s
-agent kinds. Otti Connect implements it in `src/host.ts`.
+agent kinds. Octomerge Connect implements it in `src/host.ts`.
 
 It is HTTPS with JSON bodies. Every request after the sign-in carries
 `Authorization: Bearer <token>`, and the token goes to the Octomerge that
@@ -191,7 +191,7 @@ The connector signs in once with Octomerge's device sign-in, as the client
    on, `{status: "approved", token}` is the sign-in, and `denied`, `expired` or
    `consumed` end it. A 429 says to slow down to its `intervalMs`.
 
-The connector keeps the token to itself (Otti Connect: in
+The connector keeps the token to itself (Octomerge Connect: in
 `~/.otti-connect/connect.json`, readable by its owner only) and never prints
 it. `POST /api/r5dctl/auth/logout` with the token revokes it; Octomerge's
 Settings → Your agents revokes it too when the person forgets the computer.
@@ -234,7 +234,7 @@ agentsCheck?, keepAwake?, turns}` is a long poll: the server answers within
 one poll at a time, and builds each after it handled the previous answer's
 commands. It sends `agents` when they changed since the server last took
 them; a connector that takes `check_agents` also sends them after every
-check of its agents, the ones it makes by itself too (Otti Connect checks
+check of its agents, the ones it makes by itself too (Octomerge Connect checks
 every three minutes), so Octomerge shows when it last checked them.
 
 `turns` has a `TurnProgress` for each turn from the moment the connector
@@ -293,8 +293,8 @@ the bytes of its output the server holds: the connector sends what follows
 them. A turn missing there is unknown to the server, or it gave the turn up:
 the connector stops its process and forgets it.
 
-When the server targets a verified Otti Connect release, `connectorRelease`
-carries `{version, registry, tarball, integrity, contentDigest?}` so Otti
+When the server targets a verified Octomerge Connect release, `connectorRelease`
+carries `{version, registry, tarball, integrity, contentDigest?}` so Octomerge
 Connect can verify and stage the release in the background and restart into it
 once no turns are running. Other connectors ignore it.
 
@@ -304,7 +304,7 @@ while. A turn still waiting to start on a host that hasn't polled for half a
 minute moves to the next host that has the agent.
 
 A connector that stops sends one last poll with `closing: true` once its
-turns ended (Otti Connect does, within a few seconds of Ctrl+C or SIGTERM):
+turns ended (Octomerge Connect does, within a few seconds of Ctrl+C or SIGTERM):
 the server answers at once, sends no new turn to the host until it polls
 again, and moves the turns waiting to start there to another host.
 
@@ -316,12 +316,12 @@ holds.
 
 - `data` is base64 of at most `MAX_OUTPUT_CHUNK_BYTES` (256 KiB) of the turn's
   standard output, starting at byte `offset`. A connector uploads the output
-  as it comes, one request at a time per turn, gathering small writes (Otti
+  as it comes, one request at a time per turn, gathering small writes (Octomerge
   Connect waits 100 ms), and keeps every byte until the server confirmed it
   holds it, in a poll's `outputBytes` or an `output`'s answer.
 - `exit` `{code, signal, stderrTail}` goes with the last chunk, once the
   process exited and its output ended: an empty `data` when nothing is left.
-  `stderrTail` is the end of its standard error (Otti Connect sends 4,000
+  `stderrTail` is the end of its standard error (Octomerge Connect sends 4,000
   characters). Every `start` a connector accepts ends with an exit: a process
   that couldn't start has `code: null` and the reason in `stderrTail`.
 - Uploads are idempotent. A chunk that starts below the bytes the server

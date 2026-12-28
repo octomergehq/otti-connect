@@ -14,7 +14,7 @@ import { installedDir, sdkClaudeBuild, sdkEntry } from "./pinned";
  * are not on this machine. The SDK's messages have the shapes of Claude
  * Code's stream-json output.
  *
- * The SDK, the MCP SDK and zod are Otti Connect's pinned install of Claude
+ * The SDK, the MCP SDK and zod are Octomerge Connect's pinned install of Claude
  * Code in the agents folder (src/install.ts). The SDK brings the Claude Code
  * build it drives. For development and tests, OTTI_CONNECT_HOME names another
  * folder that holds the SDK, and OTTI_CONNECT_CLAUDE another `claude` to
@@ -23,14 +23,14 @@ import { installedDir, sdkClaudeBuild, sdkEntry } from "./pinned";
 
 /** Variables that would replace the person's own Claude sign-in. */
 export const CLAUDE_REMOVED_ENV = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"];
-/** Otti Connect's copy of Claude Code stays at the version Octomerge tested: it doesn't update itself. */
+/** Octomerge Connect's copy of Claude Code stays at the version Octomerge tested: it doesn't update itself. */
 export const CLAUDE_ADDED_ENV = { DISABLE_AUTOUPDATER: "1" };
 const SDK = "@anthropic-ai/claude-agent-sdk";
 const MCP_PREFIX = "mcp__octomerge__";
 
 type Loaded = { sdk: any; McpServer: any; types: any };
 
-/** Where the Agent SDK is: OTTI_CONNECT_HOME when it is set, else Otti Connect's pinned install. */
+/** Where the Agent SDK is: OTTI_CONNECT_HOME when it is set, else Octomerge Connect's pinned install. */
 function sdkHome(): string | null {
   return process.env.OTTI_CONNECT_HOME || installedDir("claude-code");
 }
@@ -135,7 +135,7 @@ export const claudeAgent: AgentFactory = async ({ start, emit, cwd }) => {
     emit({
       type: "error",
       code: "cli_missing",
-      message: "Claude Code isn't installed for Otti Connect on this computer. Otti Connect installs it when it starts (`otti-connect install` installs it now); then send the message again.",
+      message: "Claude Code isn't installed for Octomerge Connect on this computer. Octomerge Connect installs it when it starts (`otti-connect install` installs it now); then send the message again.",
     });
     return endedTurn(127);
   }

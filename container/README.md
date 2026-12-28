@@ -1,6 +1,6 @@
-# The Otti Connect container image
+# The Octomerge Connect container image
 
-For a computer that is always on, such as a home server: Otti Connect with
+For a computer that is always on, such as a home server: Octomerge Connect with
 the agents it runs, Claude Code, Codex and Google Antigravity's CLI, at the
 versions Octomerge tests with it, on Node.js 22. It connects the machine to
 Octomerge as one of your agent hosts, as `otti-connect` does on a computer of
@@ -10,7 +10,7 @@ their agent in it, while their files and commands stay on their own workers.
 
 | File | |
 | --- | --- |
-| `Dockerfile` | Otti Connect (a release from Octomerge's npm registry, or this folder's source), the agents it pins, installed by its own installer into `/opt/otti-connect/agents` with their programs on the `PATH`, tini, and the user `otti` |
+| `Dockerfile` | Octomerge Connect (a release from Octomerge's npm registry, or this folder's source), the agents it pins, installed by its own installer into `/opt/otti-connect/agents` with their programs on the `PATH`, tini, and the user `otti` |
 
 ## Build
 
@@ -20,7 +20,7 @@ In the package's folder (the one above this):
 docker build -t otti-connect -f container/Dockerfile .
 ```
 
-That builds Otti Connect from source. To put a release in the image, as
+That builds Octomerge Connect from source. To put a release in the image, as
 Octomerge's registry publishes it:
 
 ```sh
@@ -32,7 +32,7 @@ The image is for the platform you build on (Docker Desktop on an Apple
 silicon Mac builds linux/arm64, on an Intel Mac or a Linux PC linux/amd64).
 `docker buildx build --platform linux/amd64,linux/arm64` builds both on one
 machine, without an emulator: every step runs on the build's own platform,
-and Otti Connect installs the agents' builds for each image's platform.
+and Octomerge Connect installs the agents' builds for each image's platform.
 
 ## Run
 
@@ -66,14 +66,14 @@ and Otti Connect installs the agents' builds for each image's platform.
    ```
 
    Each prints an address to open in the browser, and Claude Code and
-   Antigravity a code to paste back. Otti Connect checks the agents every
+   Antigravity a code to paste back. Octomerge Connect checks the agents every
    three minutes, and at once when Octomerge's Settings → Your agents asks
    (it does when you open it, and with its Check again), and tells Octomerge;
    `docker exec otti-connect otti-connect status` shows what it finds now.
 
 The agents are in the image, under `/opt/otti-connect/agents`, and stay at
 its versions: a newer image brings newer ones. The volume `otti-connect` is
-the home of the image's user, `otti` (uid 1000): it keeps Otti Connect's
+the home of the image's user, `otti` (uid 1000): it keeps Octomerge Connect's
 sign-in (`~/.otti-connect`) and the agents' (`~/.claude`, `~/.codex`,
 `~/.gemini`). A new container for a newer image takes the same volume and
 keeps them: `docker rm -f otti-connect`, then the same `docker run`.
@@ -85,5 +85,5 @@ signs the machine out of Octomerge and revokes its sign-in.
 Run the agents' sign-ins in a terminal of the machine itself (`docker exec`),
 so their sign-in codes never pass through another service.
 
-`docker exec otti-connect otti-connect --version` names Otti Connect's
+`docker exec otti-connect otti-connect --version` names Octomerge Connect's
 version and the protocol version it speaks.

@@ -1,8 +1,8 @@
-<p align="center"><img src="assets/otti-connect-mark.svg" width="132" alt="Otti Connect"></p>
+<p align="center"><img src="assets/otti-connect-mark.svg" width="132" alt="Octomerge Connect"></p>
 
-# Otti Connect
+# Octomerge Connect
 
-**Bring your own agents to Octomerge.** Otti Connect is an open-source
+**Bring your own agents to Octomerge.** Octomerge Connect is an open-source
 connector, built by Octomerge and the community. It runs the coding agents you
 already use, Claude Code, Codex and Google Antigravity's CLI, on your own
 computer, signed in as you, and brings them into your
@@ -10,7 +10,7 @@ computer, signed in as you, and brings them into your
 their commands and file edits run on the chat's worker.
 
 Octomerge talks to connectors through an open protocol, the
-[Octomerge connector protocol](PROTOCOL.md). Otti Connect is one connector;
+[Octomerge connector protocol](PROTOCOL.md). Octomerge Connect is one connector;
 anyone can build another, for these agents or any other
 ([Build your own connector](#build-your-own-connector)).
 
@@ -33,7 +33,7 @@ That is the whole setup:
    and you approve the code in your browser, where you're signed in to
    Octomerge. The computer is then one of your **agent hosts**, under
    Settings → Your agents. The sign-in is saved in
-   `~/.otti-connect/connect.json`, readable only by you, and Otti Connect never
+   `~/.otti-connect/connect.json`, readable only by you, and Octomerge Connect never
    prints it.
 3. **It runs.** It asks each agent's own status command whether it is signed
    in, tells Octomerge, and waits for turns: your chats run their agent here
@@ -42,7 +42,7 @@ That is the whole setup:
    go to sleep by itself ([Staying awake](#staying-awake)).
 
 Then [sign in to each agent](#sign-in-to-the-agents) you want to use, once.
-Otti Connect checks the agents again every three minutes, and at once when
+Octomerge Connect checks the agents again every three minutes, and at once when
 you open Settings → Your agents or come back to it, or press **Check again**
 there: a sign-in you just made shows within seconds.
 
@@ -57,10 +57,10 @@ there: a sign-in you just made shows within seconds.
   the chat's worker, where the files are and the commands run
 ```
 
-- Otti Connect connects your computer to Octomerge over HTTPS, through the
+- Octomerge Connect connects your computer to Octomerge over HTTPS, through the
   [agent host API](PROTOCOL.md#the-agent-host-api), and runs one
   `otti-connect turn` process per turn, which speaks the
-  [connector protocol](PROTOCOL.md) with Octomerge as JSON lines. Otti
+  [connector protocol](PROTOCOL.md) with Octomerge as JSON lines. Octomerge
   Connect speaks each agent's own protocol: the Claude Agent SDK for Claude
   Code, `codex app-server` (JSON-RPC) for Codex, and the Agent Client
   Protocol (`agy acp`) for Antigravity's CLI. Nothing an agent speaks reaches
@@ -78,8 +78,8 @@ there: a sign-in you just made shows within seconds.
 
 ## The agents
 
-Otti Connect runs its own copy of each agent, at the version Octomerge has
-tested with that version of Otti Connect, unmodified, as its maker publishes
+Octomerge Connect runs its own copy of each agent, at the version Octomerge has
+tested with that version of Octomerge Connect, unmodified, as its maker publishes
 it:
 
 | Agent | Version | From | Driven through | Octomerge's tools as | Download, on disk |
@@ -90,25 +90,25 @@ it:
 
 - **Where they live.** In `~/.otti-connect/agents/`, a folder per agent and
   version: `claude-code/2.1.354/`, `codex/0.177.3/`, `antigravity/1.5.16/`.
-  Otti Connect installs them with npm (from npm's public registry,
+  Octomerge Connect installs them with npm (from npm's public registry,
   registry.npmjs.org) and from Google's release bucket, into a temporary
   folder that it renames into place once the install is complete and
   checked, so a half install is never used.
 - **What npm installs is fixed.** Claude Code and Codex come with other
-  packages, about 100 for Claude Code. Each release of Otti Connect names
+  packages, about 100 for Claude Code. Each release of Octomerge Connect names
   every one of them with its version and SHA-512 ([`src/agents/locks/`](src/agents/locks)),
   so every computer gets the packages it was tested with, never a newer one,
   and one that was changed on the way isn't installed.
-- **Updates.** Published releases of Otti Connect update themselves
+- **Updates.** Published releases of Octomerge Connect update themselves
   automatically when idle (waiting for any running turns to finish before
   restarting), and refresh any newly pinned agent versions on startup.
   Pass `--no-auto-update` to turn automatic updates off (`--auto-update` turns
   them back on; the choice is saved in `~/.otti-connect/updates/settings.json`).
   In Docker, self-updates are off (`OTTI_CONNECT_NO_AUTO_UPDATE=1`): pull the
   newer image instead. The agents don't update themselves inside
-  `~/.otti-connect/agents/`: Otti Connect turns their own updates off for its
+  `~/.otti-connect/agents/`: Octomerge Connect turns their own updates off for its
   copies, and puts back a copy that changed anyway at its next start.
-- **Your own installs stay as they are.** Otti Connect never runs, changes or
+- **Your own installs stay as they are.** Octomerge Connect never runs, changes or
   updates the `claude`, `codex` or `agy` you installed yourself. Both use the
   same sign-ins, which live in your home folder, not in the program.
 - `otti-connect install` installs them without connecting, and
@@ -126,8 +126,8 @@ agy acp --login
 ```
 
 These are the agents' own programs: yours, if you installed them, or
-Otti Connect's copies, which use the same sign-ins. If you haven't installed
-an agent yourself, run Otti Connect's copy by its path; `otti-connect status`
+Octomerge Connect's copies, which use the same sign-ins. If you haven't installed
+an agent yourself, run Octomerge Connect's copy by its path; `otti-connect status`
 prints the exact command, such as:
 
 ```sh
@@ -139,7 +139,7 @@ prints the exact command, such as:
 (Claude Code's program sits in the Agent SDK's package for your platform:
 `darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`.)
 
-Otti Connect has no sign-in command of its own for any agent, and nothing
+Octomerge Connect has no sign-in command of its own for any agent, and nothing
 relays a sign-in code: you run each agent's own sign-in yourself.
 
 ## Codex's Fast mode and Daybreak
@@ -153,30 +153,30 @@ them for on the ChatGPT account you signed in to:
   OpenAI approved for it. For such an account the menu also lists GPT-6 Sol.
 
 What a chat chooses there is what its turns run with, whatever Codex's own
-settings on the computer say. Otti Connect asks Codex what the account is
+settings on the computer say. Octomerge Connect asks Codex what the account is
 offered whenever it checks its agents, with `codex debug models`.
 
 ## Your sign-ins
 
 - Each agent uses the sign-in it has on the computer: in `~/.claude`,
-  `~/.codex`, `~/.gemini` or the system keychain. Otti Connect never reads,
+  `~/.codex`, `~/.gemini` or the system keychain. Octomerge Connect never reads,
   copies or sends a sign-in, and Octomerge never stores a token.
 - It removes the variables that would replace a sign-in (API keys, other
   endpoints) from each agent's environment, so a chat never runs on an API
   key by accident.
-- One person's agents serve that person's chats only: Otti Connect has no way
+- One person's agents serve that person's chats only: Octomerge Connect has no way
   to share or pool accounts.
 
 [HOW-IT-RUNS.md](HOW-IT-RUNS.md) has these facts on one page, agent by agent.
 
 ## Staying awake
 
-While turns run, Otti Connect keeps the computer from going to sleep by itself,
+While turns run, Octomerge Connect keeps the computer from going to sleep by itself,
 on battery too: a computer that sleeps loses the turns that run there. The
 screen may turn off. Closing a laptop's lid, or choosing Sleep, still puts it to
 sleep. A turn whose chat only waits, for you, another agent or a time, doesn't
 keep it awake. Half a minute after the last turn the computer may sleep again,
-and at once when Otti Connect stops.
+and at once when Octomerge Connect stops.
 
 It is on by default. Turn it off with **Keep awake while agents work** in
 Settings → Your agents, or with `--no-keep-awake`. It is one setting of the
@@ -195,7 +195,7 @@ doesn't go to sleep by itself: there it does nothing.
 | `otti-connect status` | The agents, their versions and sign-ins, and this computer's sign-in to Octomerge, without connecting |
 | `otti-connect install` | Installs the agents without connecting |
 | `otti-connect logout` | Forgets this computer's sign-in and revokes it in Octomerge |
-| `otti-connect --version` | Otti Connect's version and the protocol version it speaks |
+| `otti-connect --version` | Octomerge Connect's version and the protocol version it speaks |
 
 With `npx`, put the command after the package:
 `npx --registry https://npm.octomerge.dev @octomerge/otti-connect@latest status`.
@@ -220,13 +220,13 @@ installs the agents for another platform without running them, and
 `codex`, `agy`) into a folder; the [container image](container/README.md) is
 built with both.
 
-One Otti Connect runs per sign-in: a second one with the same `--config-dir`
+One Octomerge Connect runs per sign-in: a second one with the same `--config-dir`
 refuses to start. To connect the computer to another Octomerge, run
 `otti-connect logout` first, or give that one a `--config-dir` of its own.
 
 ## In Docker, on an always-on computer
 
-The [container image](container/README.md) runs Otti Connect with the same
+The [container image](container/README.md) runs Octomerge Connect with the same
 agents at the same versions. You approve its sign-in once and sign in to each
 agent inside it, once; the sign-ins stay in its volume.
 
@@ -234,26 +234,26 @@ agent inside it, once; the sign-ins stay in its volume.
 
 - **An agent shows as not installed.** `otti-connect status` says why: no
   network, no npm, a download that didn't match its checksum, no build for
-  this platform. Otti Connect goes on with the other agents and tries again
+  this platform. Octomerge Connect goes on with the other agents and tries again
   at its next start; `otti-connect install` tries at once.
-- **npm isn't found.** Otti Connect installs Claude Code and Codex with npm:
+- **npm isn't found.** Octomerge Connect installs Claude Code and Codex with npm:
   install Node.js with npm (the installers from nodejs.org and most package
   managers include it).
 - **Behind a proxy.** npm's own settings (`~/.npmrc`: `proxy`,
-  `https-proxy`, `cafile`) apply to the agents' installs from npm. Otti
+  `https-proxy`, `cafile`) apply to the agents' installs from npm. Octomerge
   Connect's own requests, to Octomerge and for Antigravity's archive, use
   `HTTPS_PROXY` when `NODE_USE_ENV_PROXY=1` is set (Node.js 22.21, or 24
   and later).
 - **Disk space.** The three agents take about 1.2 GB. During an update, the
   new version is installed before the old one is removed.
-- **"Another Otti Connect … is installing agents".** Two Otti Connects share
+- **"Another Octomerge Connect … is installing agents".** Two Octomerge Connects share
   the agents folder and only one installs at a time; the other waits.
-- **"Otti Connect already runs with the sign-in".** Another Otti Connect with
+- **"Octomerge Connect already runs with the sign-in".** Another Octomerge Connect with
   the same config folder runs on this computer: stop it first, or give this
   one a `--config-dir` of its own.
-- **"Another computer of yours is connected … as <label>".** Start Otti
+- **"Another computer of yours is connected … as <label>".** Start Octomerge
   Connect with `--label <name>` to give this computer a name of its own.
-- **Antigravity's sign-in shows as unknown.** Otti Connect runs `agy models` to
+- **Antigravity's sign-in shows as unknown.** Octomerge Connect runs `agy models` to
   check Antigravity's sign-in and discover its Carbon and Neon models. If the
   request times out or can't reach Google, sign-in shows as unknown; if a turn
   says it isn't signed in, run `agy acp --login`.
@@ -261,7 +261,7 @@ agent inside it, once; the sign-ins stay in its volume.
   Octomerge; removing `~/.otti-connect` removes the sign-in and the agents,
   and the next start installs them again. The agents' own sign-ins (in
   `~/.claude`, `~/.codex`, `~/.gemini`) stay.
-- **Windows.** Otti Connect doesn't run on Windows yet: run it in WSL.
+- **Windows.** Octomerge Connect doesn't run on Windows yet: run it in WSL.
 - **Still stuck?** Ask in Octomerge's
   [community on Discord](https://octomerge.dev/discord).
 
@@ -271,10 +271,10 @@ A connector is any program that runs where an agent is installed and signed
 in, and speaks the [Octomerge connector protocol](PROTOCOL.md) for each turn:
 one process per turn, JSON lines in both directions.
 [`src/protocol.ts`](src/protocol.ts) has the protocol's types in one file
-without imports, and `src/agents/` shows how Otti Connect adapts three agents
+without imports, and `src/agents/` shows how Octomerge Connect adapts three agents
 to it. To connect a computer to Octomerge by itself, a connector also speaks
 the [agent host API](PROTOCOL.md#the-agent-host-api):
-[`src/host-api.ts`](src/host-api.ts) has its types, and `src/host.ts` is Otti
+[`src/host-api.ts`](src/host-api.ts) has its types, and `src/host.ts` is Octomerge
 Connect's side of it.
 
 ## The protocol
@@ -299,7 +299,7 @@ start, feed and stop turns (and ask for a check of the agents now), and
 | `PROTOCOL.md`, `src/protocol.ts` | The Octomerge connector protocol, version 1 |
 | `src/host-api.ts` | The agent host API's types, version 1 |
 | `src/versions.ts` | The agents' pinned versions, and Antigravity's archives with their SHA-512 (a file without imports) |
-| `HOW-IT-RUNS.md` | How Otti Connect runs each agent: unmodified, on your own sign-in |
+| `HOW-IT-RUNS.md` | How Octomerge Connect runs each agent: unmodified, on your own sign-in |
 | `src/main.ts` | The commands: `start`, `status`, `install`, `logout`, `turn`, `--version` |
 | `src/install.ts` | The installer: the pinned agents into the agents folder |
 | `src/agents/locks/`, `src/agents/locks.ts` | Every package of the agents from npm, with its version and SHA-512; `bun scripts/lock-agents.ts` makes them from `src/versions.ts` |
@@ -309,11 +309,11 @@ start, feed and stop turns (and ask for a check of the agents now), and
 | `src/http.ts` | JSON over HTTPS to Octomerge |
 | `src/turn.ts` | One turn: reads the client's lines, starts the agent, writes the events |
 | `src/agents/pinned.ts` | Where the installed agents and their programs are |
-| `src/agents/report.ts` | What Otti Connect reports about each agent: installed, version, signed in |
+| `src/agents/report.ts` | What Octomerge Connect reports about each agent: installed, version, signed in |
 | `src/agents/claude.ts` | Claude Code through the Agent SDK's `query()`; the client's tools as an in-process MCP server |
 | `src/agents/codex.ts` | Codex's app-server; the client's tools as dynamic tools |
 | `src/agents/antigravity.ts`, `gemini-schema.ts` | Antigravity's ACP server; the client's tools as an MCP server on the loopback interface, their schemas as its CLI takes them |
-| `container/` | The container image: Otti Connect and the agents |
+| `container/` | The container image: Octomerge Connect and the agents |
 
 ## Environment
 
@@ -324,8 +324,8 @@ start, feed and stop turns (and ask for a check of the agents now), and
 | `OTTI_CONNECT_AGENTS_DIR` | Where the agents are installed, when `--agents-dir` doesn't name it |
 | `OTTI_CONNECT_NO_AUTO_UPDATE` | Set to `1` to disable automatic updates without changing saved settings (set in the Docker image) |
 
-For developing and testing Otti Connect, these name other copies of the
-agents; Otti Connect then doesn't install or run its own copy of that agent:
+For developing and testing Octomerge Connect, these name other copies of the
+agents; Octomerge Connect then doesn't install or run its own copy of that agent:
 
 | Variable | |
 | --- | --- |
@@ -358,7 +358,7 @@ connector of your own too, in Octomerge's community on Discord:
 ## License
 
 MIT License: [LICENSE](LICENSE). The license grants no rights to the Octomerge
-and Otti names or logos, which are trademarks. Otti Connect doesn't include
+and Otti names or logos, which are trademarks. Octomerge Connect doesn't include
 Claude Code, the Claude Agent SDK, Codex or Antigravity's CLI: it installs each
 from its maker's own release, under its maker's license. Claude Code, Codex and
 Antigravity are trademarks of Anthropic, OpenAI and Google, which aren't

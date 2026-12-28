@@ -4,7 +4,7 @@ import { homedir, hostname } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 
 /**
- * Where Otti Connect keeps this computer's sign-in to Octomerge:
+ * Where Octomerge Connect keeps this computer's sign-in to Octomerge:
  * `<config dir>/connect.json`, readable by its owner only (0600), holding the
  * server it signed in to, the token, the agent host it registered as and its
  * label. The token is never printed or logged.
@@ -70,7 +70,7 @@ export function defaultLabel(name = hostname()): string {
   return LABEL_PATTERN.test(label) ? label : "computer";
 }
 
-/** The saved sign-in, or null when there is none. A file Otti Connect can't read is an error that names it. */
+/** The saved sign-in, or null when there is none. A file Octomerge Connect can't read is an error that names it. */
 export function readConnectConfig(dir: string): ConnectConfig | null {
   const path = configPath(dir);
   let raw: string;
@@ -78,17 +78,17 @@ export function readConnectConfig(dir: string): ConnectConfig | null {
     raw = readFileSync(path, "utf8");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw new ConfigError(`Otti Connect can't read ${path}: ${(error as Error).message}`);
+    throw new ConfigError(`Octomerge Connect can't read ${path}: ${(error as Error).message}`);
   }
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch {
-    throw new ConfigError(`${path} isn't a sign-in Otti Connect saved (not JSON). Remove it, or use --config-dir for another folder.`);
+    throw new ConfigError(`${path} isn't a sign-in Octomerge Connect saved (not JSON). Remove it, or use --config-dir for another folder.`);
   }
   const value = parsed as Record<string, unknown> | null;
   if (!value || typeof value !== "object" || Array.isArray(value) || typeof value.baseUrl !== "string")
-    throw new ConfigError(`${path} isn't a sign-in Otti Connect saved. Remove it, or use --config-dir for another folder.`);
+    throw new ConfigError(`${path} isn't a sign-in Octomerge Connect saved. Remove it, or use --config-dir for another folder.`);
   const text = (key: string) => (typeof value[key] === "string" && value[key] ? (value[key] as string) : undefined);
   let baseUrl: string;
   try {
@@ -106,7 +106,7 @@ export function writeConnectConfig(dir: string, config: ConnectConfig): void {
   try {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
   } catch (error) {
-    throw new ConfigError(`Otti Connect can't create ${dir}: ${(error as Error).message}`);
+    throw new ConfigError(`Octomerge Connect can't create ${dir}: ${(error as Error).message}`);
   }
   const temporary = join(dir, `.${CONFIG_FILE}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`);
   const body = `${JSON.stringify({ baseUrl: config.baseUrl, ...(config.token ? { token: config.token } : {}), ...(config.hostId ? { hostId: config.hostId } : {}), ...(config.label ? { label: config.label } : {}) }, null, 2)}\n`;
@@ -125,7 +125,7 @@ export function writeConnectConfig(dir: string, config: ConnectConfig): void {
     } catch {
       // It was never created.
     }
-    throw new ConfigError(`Otti Connect can't save its sign-in to ${path}: ${(error as Error).message}`);
+    throw new ConfigError(`Octomerge Connect can't save its sign-in to ${path}: ${(error as Error).message}`);
   }
 }
 
@@ -137,7 +137,7 @@ export function assertConfigWritable(dir: string): void {
     closeSync(openSync(probe, "wx", 0o600));
     unlinkSync(probe);
   } catch (error) {
-    throw new ConfigError(`Otti Connect can't save a sign-in in ${dir}: ${(error as Error).message}. Use --config-dir to name a folder it can write.`);
+    throw new ConfigError(`Octomerge Connect can't save a sign-in in ${dir}: ${(error as Error).message}. Use --config-dir to name a folder it can write.`);
   }
 }
 
@@ -149,6 +149,6 @@ export function removeConnectConfig(dir: string): boolean {
     return true;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
-    throw new ConfigError(`Otti Connect can't remove ${path}: ${(error as Error).message}`);
+    throw new ConfigError(`Octomerge Connect can't remove ${path}: ${(error as Error).message}`);
   }
 }

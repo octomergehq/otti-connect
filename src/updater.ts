@@ -22,7 +22,7 @@ import type { ConnectorUpdateRelease } from "./host-api";
 import { CONNECTOR } from "./util";
 
 /**
- * Automatic updates for Otti Connect (matching otti-worker / otti-browser):
+ * Automatic updates for Octomerge Connect (matching otti-worker / otti-browser):
  *
  * - Default-on for published releases; off for development builds
  *   (`0.0.0-development`), off in Docker (`OTTI_CONNECT_NO_AUTO_UPDATE=1`),

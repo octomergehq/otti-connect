@@ -18,14 +18,14 @@ import { agentCommand, pinnedProgram, type Program } from "./pinned";
  * loopback interface behind a token only this process and the CLI know
  * (`mcp_octomerge_*` to the CLI). The conversation's files are not on this
  * machine: a PreToolUse hook in the CLI's empty working folder denies its own
- * file and terminal tools. The `agy` is Otti Connect's pinned install in the
+ * file and terminal tools. The `agy` is Octomerge Connect's pinned install in the
  * agents folder (src/install.ts); OTTI_CONNECT_AGY names another, for
  * development and tests.
  */
 
 /** Variables that would replace the person's own Google sign-in. */
 export const AGY_REMOVED_ENV = ["GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GEMINI_BASE_URL", "AGY_ADC_AUTH"];
-/** Otti Connect's copy of agy stays at the version Octomerge tested: agy otherwise updates itself in the background. */
+/** Octomerge Connect's copy of agy stays at the version Octomerge tested: agy otherwise updates itself in the background. */
 export const AGY_ADDED_ENV = { AGY_CLI_DISABLE_AUTO_UPDATE: "1" };
 /** agy's own file and terminal tools (1.5.16), denied by the workspace's hook. */
 const OWN_FILE_TOOLS = "^(run_command|read_file|edit_file|write_file|manage_task|run_workflow|view_file|write_to_file|replace_file_content|multi_replace_file_content|list_dir|find_by_name|grep_search)$";
@@ -69,7 +69,7 @@ function outputOf(update: Record<string, any>) {
   };
 }
 
-/** The `agy` a turn runs: OTTI_CONNECT_AGY (a path, or a name on the PATH), else Otti Connect's pinned install. */
+/** The `agy` a turn runs: OTTI_CONNECT_AGY (a path, or a name on the PATH), else Octomerge Connect's pinned install. */
 export function locateAgy(): Program | null {
   const custom = process.env.OTTI_CONNECT_AGY;
   if (custom) {
@@ -80,7 +80,7 @@ export function locateAgy(): Program | null {
 }
 
 /**
- * Quotes one argv token for `sh -c`, which runs a hook's `command`: Otti
+ * Quotes one argv token for `sh -c`, which runs a hook's `command`: Octomerge
  * Connect runs on macOS and Linux only (main.ts refuses Windows).
  */
 function shellQuote(value: string): string {
@@ -160,7 +160,7 @@ export function denyOwnTools(cwd: string): void {
 export const antigravityAgent: AgentFactory = async ({ start, emit, cwd }) => {
   const agy = locateAgy();
   if (!agy) {
-    emit({ type: "error", code: "cli_missing", message: "Antigravity's CLI isn't installed for Otti Connect on this computer. Otti Connect installs it when it starts (`otti-connect install` installs it now); then send the message again." });
+    emit({ type: "error", code: "cli_missing", message: "Antigravity's CLI isn't installed for Octomerge Connect on this computer. Octomerge Connect installs it when it starts (`otti-connect install` installs it now); then send the message again." });
     return endedTurn(127);
   }
   denyOwnTools(cwd);
@@ -347,7 +347,7 @@ export const antigravityAgent: AgentFactory = async ({ start, emit, cwd }) => {
         return configure(configOptions());
       case "session": {
         if (error) return end({ type: "error", code: /auth/i.test(error) ? "not_signed_in" : "agent_failed", message: /auth/i.test(error)
-          ? `Antigravity is not signed in on the computer Otti Connect runs on (${error}). Sign in there with \`${agentCommand("antigravity", "acp --login", agy)}\` in a terminal, then send the message again.`
+          ? `Antigravity is not signed in on the computer Octomerge Connect runs on (${error}). Sign in there with \`${agentCommand("antigravity", "acp --login", agy)}\` in a terminal, then send the message again.`
           : `Antigravity could not start its session: ${error}` });
         const id = message.result?.sessionId;
         if (typeof id !== "string") return end({ type: "error", code: "agent_failed", message: "Antigravity started no session" });

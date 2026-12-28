@@ -1,16 +1,16 @@
-# How Otti Connect runs your agents
+# How Octomerge Connect runs your agents
 
-Otti Connect runs the coding agents you already use on your own computer,
+Octomerge Connect runs the coding agents you already use on your own computer,
 signed in as you, and brings them into your Octomerge chats.
 
-- **Each agent's own program, unmodified.** Otti Connect runs the agent as its
+- **Each agent's own program, unmodified.** Octomerge Connect runs the agent as its
   maker publishes it, on your computer, at the version Octomerge tested with
-  that version of Otti Connect ([The agents](README.md#the-agents)).
+  that version of Octomerge Connect ([The agents](README.md#the-agents)).
 - **Your own sign-in, through the agent's own flow.** You sign in to each
   agent once, with the agent's own command and its maker's own sign-in flow,
   in a terminal on your computer
   ([Sign in to the agents](README.md#sign-in-to-the-agents)).
-- **No sign-in passes through Otti Connect.** It has no sign-in of its own for
+- **No sign-in passes through Octomerge Connect.** It has no sign-in of its own for
   any agent, and never reads, stores or relays a sign-in, a code or a token.
   Each agent uses the sign-in it keeps on your computer.
 - **Your sign-in only.** It removes the variables that would make an agent
@@ -22,7 +22,7 @@ signed in as you, and brings them into your Octomerge chats.
 
 ## Each agent
 
-| Agent | Sign in with | How Otti Connect runs it |
+| Agent | Sign in with | How Octomerge Connect runs it |
 | --- | --- | --- |
 | Claude Code | `claude auth login` | Through the Claude Agent SDK, which runs Anthropic's unmodified Claude Code. Octomerge's tools are an in-process MCP server. |
 | Codex | `codex login` | Codex's own `codex app-server`, the JSON-RPC interface Codex offers for integrations. Octomerge's tools are dynamic tools. Fast mode and Daybreak are there only where OpenAI offers them to your account. |

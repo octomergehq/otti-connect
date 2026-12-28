@@ -7,7 +7,7 @@ import { ANTIGRAVITY, CLAUDE_CODE, CODEX, PINNED_AGENTS } from "../versions";
 import { lockDigest } from "./locks";
 
 /**
- * Where Otti Connect's own copies of the agents are. The agents folder holds
+ * Where Octomerge Connect's own copies of the agents are. The agents folder holds
  * one folder per agent and pinned version (`claude-code/2.1.354/`,
  * `codex/0.177.3/`, `antigravity/1.5.16/`), each with a manifest that the
  * installer (src/install.ts) writes last. A folder counts only when its
@@ -17,7 +17,7 @@ import { lockDigest } from "./locks";
 
 /** The installer writes it into a version's folder once everything else is there. */
 export const MANIFEST_FILE = "otti-connect-agent.json";
-/** The agents, in the order Otti Connect installs and reports them. */
+/** The agents, in the order Octomerge Connect installs and reports them. */
 export const AGENT_KINDS: readonly AgentKind[] = ["claude-code", "codex", "antigravity"];
 export const AGENT_NAMES: Record<AgentKind, string> = { "claude-code": "Claude Code", codex: "Codex", antigravity: "Antigravity's CLI" };
 /** Each agent's own program, as a person types it. */
@@ -26,7 +26,7 @@ const SDK = "@anthropic-ai/claude-agent-sdk";
 
 /**
  * The variables that name an agent's program (or the Agent SDK's home) for
- * development and tests: when one is set, Otti Connect neither installs nor
+ * development and tests: when one is set, Octomerge Connect neither installs nor
  * runs its own copy of that agent.
  */
 export const OVERRIDES: Record<AgentKind, readonly string[]> = {
@@ -100,20 +100,20 @@ export function parseTarget(value: string): Target | null {
   return { os, arch, libc: os === "linux" ? (rest[0] === "musl" ? "musl" : "glibc") : null };
 }
 
-/** Antigravity's archive for a platform, when Otti Connect pins one for it. */
+/** Antigravity's archive for a platform, when Octomerge Connect pins one for it. */
 export function antigravityArchive(target: Target = currentTarget()): { url: string; sha512: string } | undefined {
   if (target.libc === "musl") return undefined;
   return (ANTIGRAVITY.archives as Record<string, { url: string; sha512: string }>)[`${target.os}-${target.arch}`];
 }
 
-/** Why Otti Connect has no build of the agent for a platform; undefined when it has one. */
+/** Why Octomerge Connect has no build of the agent for a platform; undefined when it has one. */
 export function unsupportedReason(kind: AgentKind, target: Target = currentTarget()): string | undefined {
   const version = PINNED_AGENTS[kind].version;
-  if (target.os === "win32") return `Otti Connect doesn't run ${AGENT_NAMES[kind]} on Windows yet: run Otti Connect in WSL, where it works as on Linux.`;
+  if (target.os === "win32") return `Octomerge Connect doesn't run ${AGENT_NAMES[kind]} on Windows yet: run Octomerge Connect in WSL, where it works as on Linux.`;
   if ((target.os !== "linux" && target.os !== "darwin") || (target.arch !== "x64" && target.arch !== "arm64"))
-    return `${AGENT_NAMES[kind]} ${version} has no build for ${targetLabel(target)} that Otti Connect can install.`;
+    return `${AGENT_NAMES[kind]} ${version} has no build for ${targetLabel(target)} that Octomerge Connect can install.`;
   if (kind === "antigravity" && !antigravityArchive(target))
-    return `Google publishes no build of ${AGENT_NAMES[kind]} ${version} for ${targetLabel(target)} that Otti Connect pins.`;
+    return `Google publishes no build of ${AGENT_NAMES[kind]} ${version} for ${targetLabel(target)} that Octomerge Connect pins.`;
   return undefined;
 }
 
@@ -209,7 +209,7 @@ export function codexBinary(folder: string, target: Target = currentTarget()): s
   return null;
 }
 
-/** Otti Connect's own copy of each agent's program, when it is installed for the platform: what turns run, and what a person runs to sign in. */
+/** Octomerge Connect's own copy of each agent's program, when it is installed for the platform: what turns run, and what a person runs to sign in. */
 export function pinnedProgram(kind: AgentKind, dir = agentsDir(), target: Target = currentTarget()): Program | null {
   const folder = installedDir(kind, dir, target);
   if (!folder) return null;
@@ -256,7 +256,7 @@ export function shellPath(path: string): string {
 /**
  * The command that runs one of an agent's own commands, such as its sign-in:
  * the agent's own program when the person has it on the PATH (it shares the
- * sign-ins with Otti Connect's copy), else Otti Connect's copy by its path.
+ * sign-ins with Octomerge Connect's copy), else Octomerge Connect's copy by its path.
  */
 export function agentCommand(kind: AgentKind, args: string, program: Program | null): string {
   const name = COMMAND_NAMES[kind];

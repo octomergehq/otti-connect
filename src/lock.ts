@@ -3,9 +3,9 @@ import { join } from "node:path";
 import { ConfigError } from "./config";
 
 /**
- * Lock files that name the Otti Connect process holding them:
+ * Lock files that name the Octomerge Connect process holding them:
  *
- * - `connect.lock` in the config folder: one Otti Connect per sign-in. A
+ * - `connect.lock` in the config folder: one Octomerge Connect per sign-in. A
  *   second process with the same sign-in would poll for the same agent host
  *   and make the first one's turns look lost, so it refuses to start while
  *   the lock's process lives.
@@ -34,7 +34,7 @@ function holderOf(path: string): number | null {
   }
 }
 
-/** Whether `pid` is a live Otti Connect (a container that restarted gives the same process numbers to other programs). */
+/** Whether `pid` is a live Octomerge Connect (a container that restarted gives the same process numbers to other programs). */
 function liveConnector(pid: number): boolean {
   if (pid === process.pid) return false;
   try {
@@ -53,7 +53,7 @@ function liveConnector(pid: number): boolean {
 
 /**
  * Takes the lock file at `path` for this process until it releases it or
- * exits: its release, or the live Otti Connect that holds it. Throws
+ * exits: its release, or the live Octomerge Connect that holds it. Throws
  * ConfigError when the file can't be written.
  */
 export function tryLock(path: string): { release: () => void } | { holder: number } {
@@ -79,7 +79,7 @@ export function tryLock(path: string): { release: () => void } | { holder: numbe
       process.on("exit", release);
       return { release };
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw new ConfigError(`Otti Connect can't take its lock ${path}: ${(error as Error).message}`);
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw new ConfigError(`Octomerge Connect can't take its lock ${path}: ${(error as Error).message}`);
     }
     const pid = holderOf(path);
     if (pid && liveConnector(pid)) return { holder: pid };
@@ -90,7 +90,7 @@ export function tryLock(path: string): { release: () => void } | { holder: numbe
       // Another process took it over meanwhile; the next attempt sees.
     }
   }
-  throw new ConfigError(`Otti Connect can't take its lock ${path}: another process keeps replacing it.`);
+  throw new ConfigError(`Octomerge Connect can't take its lock ${path}: another process keeps replacing it.`);
 }
 
 /** The live process that holds the lock of `dir`, if one does. */
@@ -99,15 +99,15 @@ export function lockHolder(dir: string): number | null {
   return pid && liveConnector(pid) ? pid : null;
 }
 
-/** Takes the lock of `dir` for this process until it exits; throws LockError when a live Otti Connect holds it. */
+/** Takes the lock of `dir` for this process until it exits; throws LockError when a live Octomerge Connect holds it. */
 export function takeLock(dir: string): () => void {
   try {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
   } catch (error) {
-    throw new ConfigError(`Otti Connect can't create ${dir}: ${(error as Error).message}`);
+    throw new ConfigError(`Octomerge Connect can't create ${dir}: ${(error as Error).message}`);
   }
   const lock = tryLock(join(dir, LOCK_FILE));
   if ("holder" in lock)
-    throw new LockError(`Otti Connect already runs with the sign-in in ${dir} (process ${lock.holder}). Stop that one first, or give this one a sign-in of its own with --config-dir.`, lock.holder);
+    throw new LockError(`Octomerge Connect already runs with the sign-in in ${dir} (process ${lock.holder}). Stop that one first, or give this one a sign-in of its own with --config-dir.`, lock.holder);
   return lock.release;
 }

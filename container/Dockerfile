@@ -1,11 +1,11 @@
 # syntax=docker/dockerfile:1
-# The Otti Connect container image (container/README.md): Otti Connect and the
-# agents it runs, at the versions that Otti Connect pins (src/versions.ts), on
+# The Octomerge Connect container image (container/README.md): Octomerge Connect and the
+# agents it runs, at the versions that Octomerge Connect pins (src/versions.ts), on
 # Node.js 22, for a machine that is always on. It runs `otti-connect start`,
 # which connects the machine to Octomerge as an agent host: its first start
 # shows a code to approve in the browser. The person signs in to each agent in
 # the container's own terminal, once, with the agent's own sign-in. The user's
-# home, /home/otti, is a volume: it keeps Otti Connect's sign-in
+# home, /home/otti, is a volume: it keeps Octomerge Connect's sign-in
 # (~/.otti-connect) and the agents' (~/.claude, ~/.codex, ~/.gemini). Built in
 # this folder (the package's), for this machine's platform or for several:
 #
@@ -13,9 +13,9 @@
 #   docker buildx build --platform linux/amd64,linux/arm64 -f container/Dockerfile \
 #     --build-arg OTTI_CONNECT_VERSION=<version> [--build-arg NPM_REGISTRY=<registry>] .
 #
-# With OTTI_CONNECT_VERSION, the image holds that release of Otti Connect as
-# NPM_REGISTRY publishes it; without it, Otti Connect built from this folder's
-# source. Either way, Otti Connect's own installer puts in the agents that it
+# With OTTI_CONNECT_VERSION, the image holds that release of Octomerge Connect as
+# NPM_REGISTRY publishes it; without it, Octomerge Connect built from this folder's
+# source. Either way, Octomerge Connect's own installer puts in the agents that it
 # pins, so the image runs the same agents as `npx @octomerge/otti-connect`.
 #
 # Both platforms build on any host, without an emulator: every RUN runs on the
@@ -30,7 +30,7 @@ ARG BUN_IMAGE=oven/bun:1.4.5-alpine
 FROM ${NODE_IMAGE} AS base
 
 # tini 0.19.0, statically linked, for each architecture: PID 1, which hands
-# Docker's stop to Otti Connect and reaps what the agents leave behind.
+# Docker's stop to Octomerge Connect and reaps what the agents leave behind.
 FROM scratch AS tini-amd64
 ADD --checksum=sha256:c5b0666b4cb676901f90dfcb37106783c5fe2077b04590973b885950611b30ee --chmod=0755 \
     https://github.com/krallin/tini/releases/download/v0.19.0/tini-static-amd64 /tini
@@ -39,14 +39,14 @@ ADD --checksum=sha256:eae1d3aa50c48fb23b8cbdf4e369d0910dfc538566bfd09df89a774aa8
     https://github.com/krallin/tini/releases/download/v0.19.0/tini-static-arm64 /tini
 FROM tini-${TARGETARCH} AS tini
 
-# Otti Connect from this folder's source: one Node.js file.
+# Octomerge Connect from this folder's source: one Node.js file.
 FROM --platform=$BUILDPLATFORM ${BUN_IMAGE} AS source
 WORKDIR /connector
 COPY package.json ./
 COPY src ./src
 RUN bun build src/main.ts --target=node --format=esm --outfile=/out/otti-connect.mjs
 
-# Otti Connect as the image holds it: the release OTTI_CONNECT_VERSION as
+# Octomerge Connect as the image holds it: the release OTTI_CONNECT_VERSION as
 # NPM_REGISTRY publishes it, else the build from source.
 FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS connector
 ARG OTTI_CONNECT_VERSION=
@@ -75,7 +75,7 @@ if [ -n "$OTTI_CONNECT_VERSION" ] && [ "$(echo "$version" | cut -d' ' -f2)" != "
 fi
 EOF
 
-# The agents that this Otti Connect pins, installed by it for the image's
+# The agents that this Octomerge Connect pins, installed by it for the image's
 # platform, outside the home volume so that a newer image brings its own;
 # and links to their own programs (claude, codex, agy), with which the person
 # signs in to them. A failed install fails the build.
@@ -98,8 +98,8 @@ apt-get install -y --no-install-recommends ca-certificates
 rm -rf /var/lib/apt/lists/*
 mkdir -p /out/etc/ssl/certs /out/shadow
 cp /etc/ssl/certs/ca-certificates.crt /out/etc/ssl/certs/ca-certificates.crt
-sed 's#^node:x:1000:1000:[^:]*:/home/node:/bin/bash$#otti:x:1000:1000:Otti Connect:/home/otti:/bin/bash#' /account/passwd > /out/etc/passwd
-grep -qx 'otti:x:1000:1000:Otti Connect:/home/otti:/bin/bash' /out/etc/passwd
+sed 's#^node:x:1000:1000:[^:]*:/home/node:/bin/bash$#otti:x:1000:1000:Octomerge Connect:/home/otti:/bin/bash#' /account/passwd > /out/etc/passwd
+grep -qx 'otti:x:1000:1000:Octomerge Connect:/home/otti:/bin/bash' /out/etc/passwd
 sed 's#^node:x:1000:$#otti:x:1000:#' /account/group > /out/etc/group
 grep -qx 'otti:x:1000:' /out/etc/group
 for file in shadow gshadow; do
@@ -118,7 +118,7 @@ EOF
 FROM base
 ARG OTTI_CONNECT_VERSION=
 LABEL org.opencontainers.image.title="otti-connect" \
-      org.opencontainers.image.description="Otti Connect with the agents it runs, Claude Code, Codex and Antigravity's CLI, at the versions Octomerge tests: connects the machine to Octomerge as an agent host. Mount a volume at /home/otti, approve its sign-in, and sign in to each agent in its terminal." \
+      org.opencontainers.image.description="Octomerge Connect with the agents it runs, Claude Code, Codex and Antigravity's CLI, at the versions Octomerge tests: connects the machine to Octomerge as an agent host. Mount a volume at /home/otti, approve its sign-in, and sign in to each agent in its terminal." \
       org.opencontainers.image.version="${OTTI_CONNECT_VERSION}" \
       org.opencontainers.image.url="https://octomerge.dev" \
       org.opencontainers.image.licenses="MIT"
@@ -129,7 +129,7 @@ COPY --from=system /out/etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-cert
 COPY --from=tini /tini /usr/bin/tini
 COPY --from=agents /opt/otti-connect /opt/otti-connect
 COPY --from=system --chown=1000:1000 /out/home/ /home/
-# The agents are root's, so they stay at the versions Otti Connect pins, and
+# The agents are root's, so they stay at the versions Octomerge Connect pins, and
 # they don't try to update themselves.
 ENV PATH=/opt/otti-connect/bin:$PATH \
     HOME=/home/otti \

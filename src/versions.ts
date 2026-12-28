@@ -1,8 +1,8 @@
 /**
- * The agents Otti Connect runs, pinned: the versions Octomerge tests with this
- * release of Otti Connect. Otti Connect installs exactly these, each in a
+ * The agents Octomerge Connect runs, pinned: the versions Octomerge tests with this
+ * release of Octomerge Connect. Octomerge Connect installs exactly these, each in a
  * folder of its own (`<config dir>/agents/<agent>/<version>/`, by default
- * under `~/.otti-connect/agents/`), and a new release of Otti Connect brings
+ * under `~/.otti-connect/agents/`), and a new release of Octomerge Connect brings
  * its own. The agents a person installed themselves stay as they are; both
  * use the same sign-ins, which live in the person's home folder.
  *
@@ -14,15 +14,15 @@
  */
 
 /**
- * Where Otti Connect installs the agents that come from npm: npm's public
- * registry, whichever registry `npx` was pointed at to start Otti Connect.
+ * Where Octomerge Connect installs the agents that come from npm: npm's public
+ * registry, whichever registry `npx` was pointed at to start Octomerge Connect.
  */
 export const NPM_REGISTRY = "https://registry.npmjs.org";
 
 const CLAUDE_AGENT_SDK = "0.3.354";
 
 /**
- * Claude Code, which Otti Connect drives through the Claude Agent SDK. The
+ * Claude Code, which Octomerge Connect drives through the Claude Agent SDK. The
  * SDK's version pins Claude Code's: one of the SDK's optional packages holds
  * the Claude Code build for each platform, and npm installs the one for this
  * computer. Its `opus` and `sonnet` aliases run Claude Opus 5.6 and Sonnet 5.6
@@ -35,10 +35,10 @@ export const CLAUDE_CODE = {
   /** The npm packages installed together, at exactly these versions. */
   packages: {
     "@anthropic-ai/claude-agent-sdk": CLAUDE_AGENT_SDK,
-    // What Otti Connect loads with the SDK: Octomerge's tools as an MCP server.
+    // What Octomerge Connect loads with the SDK: Octomerge's tools as an MCP server.
     "@modelcontextprotocol/sdk": "1.32.2",
     zod: "4.6.7",
-    // A peer of the SDK that Otti Connect doesn't load, pinned so that npm
+    // A peer of the SDK that Octomerge Connect doesn't load, pinned so that npm
     // doesn't add its latest version.
     "@anthropic-ai/sdk": "1.13.0",
   },

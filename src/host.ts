@@ -26,7 +26,7 @@ import {
 import { CONNECTOR } from "./util";
 
 /**
- * The agent host (PROTOCOL.md, "The agent host API"): Otti Connect connected
+ * The agent host (PROTOCOL.md, "The agent host API"): Octomerge Connect connected
  * to Octomerge itself. It signs in once with Octomerge's device sign-in,
  * registers this computer with its agents, and long-polls for commands. Each
  * turn is a process of its own, `otti-connect turn`, exactly as a worker would
@@ -73,7 +73,7 @@ const AGENT_CHECK_MS = 3 * 60_000;
 const COMMANDS: string[] = [CHECK_AGENTS_COMMAND, KEEP_AWAKE_COMMAND];
 /** The longest `check_agents` id taken: the server's are short, and polls report it back. */
 const MAX_CHECK_ID_LENGTH = 100;
-/** Turns run in process groups of their own, so a stop reaches what they started and Ctrl+C in the terminal reaches only Otti Connect. */
+/** Turns run in process groups of their own, so a stop reaches what they started and Ctrl+C in the terminal reaches only Octomerge Connect. */
 const GROUPS = process.platform !== "win32";
 
 /** The sign-in no longer works (401). */
@@ -86,7 +86,7 @@ class HostGone extends Error {}
 class Retry extends Error {}
 /** The waiting poll was ended on purpose, so the next one goes out at once: with the agents a check found, or whether this computer is kept awake. */
 class Repoll extends Error {}
-/** Otti Connect can't go on: it says why and exits. */
+/** Octomerge Connect can't go on: it says why and exits. */
 export class HostStop extends Error {}
 
 /** A turn's standard output from the first byte the server hasn't confirmed on: what may still have to be sent again. */
@@ -192,7 +192,7 @@ export type HostOptions = {
   hostId?: string;
   /** The agents the installer couldn't install at this start, with why: they are reported so until the next start. */
   failures?: ReadonlyMap<AgentKind, string>;
-  /** Stage and restart into newer Otti Connect releases advertised by the server when idle. */
+  /** Stage and restart into newer Octomerge Connect releases advertised by the server when idle. */
   autoUpdate?: boolean;
   /** `--keep-awake` or `--no-keep-awake`: this computer's setting from this start on. */
   keepAwake?: boolean;
@@ -387,14 +387,14 @@ export class AgentHost {
     const code = answerCode(answer);
     if (answer.status === 409 && code === "label_taken")
       throw new HostStop(
-        `Another computer of yours is connected to ${this.baseUrl} as ${this.label}. Give this one a label of its own: start Otti Connect with --label <name>, or set OTTI_CONNECT_LABEL.`,
+        `Another computer of yours is connected to ${this.baseUrl} as ${this.label}. Give this one a label of its own: start Octomerge Connect with --label <name>, or set OTTI_CONNECT_LABEL.`,
       );
     if (answer.status === 400 && code === "invalid_label") throw new HostStop(`${this.baseUrl} doesn't take the label ${this.label}: ${answerError(answer)}`);
     this.check(answer, "the registration");
     const hostId = typeof answer.body?.hostId === "string" ? answer.body.hostId : "";
     if (!hostId) throw new HostStop(`${this.baseUrl} answered the registration without an agent host.`);
     if (typeof answer.body?.hostApi === "number" && answer.body.hostApi !== HOST_API_VERSION)
-      this.log(`${this.baseUrl} speaks version ${answer.body.hostApi} of the agent host API; this Otti Connect speaks ${HOST_API_VERSION}.`);
+      this.log(`${this.baseUrl} speaks version ${answer.body.hostApi} of the agent host API; this Octomerge Connect speaks ${HOST_API_VERSION}.`);
     this.hostId = hostId;
     if (typeof answer.body?.label === "string" && answer.body.label) this.label = answer.body.label;
     // A registration carries no `agentsChecked`: the check the server asked for, if one did, goes with the next poll.
@@ -440,7 +440,7 @@ export class AgentHost {
       this.unreachable(answerError(answer));
       throw new Retry();
     }
-    if (answer.status === 404) throw new HostStop(`${this.baseUrl} doesn't offer the agent host API (${answerError(answer)}): it may be an Octomerge that predates Otti Connect.`);
+    if (answer.status === 404) throw new HostStop(`${this.baseUrl} doesn't offer the agent host API (${answerError(answer)}): it may be an Octomerge that predates Octomerge Connect.`);
     throw new HostStop(`${this.baseUrl} refused ${what}: ${answerError(answer)}`);
   }
 
@@ -472,7 +472,7 @@ export class AgentHost {
     throw error;
   }
 
-  /** Waits until uploads may go: signed in and registered. False once Otti Connect is done. */
+  /** Waits until uploads may go: signed in and registered. False once Octomerge Connect is done. */
   private async ready(): Promise<boolean> {
     while (!this.finished && (!this.registered || !this.token || this.flagged)) await new Promise<void>((resolve) => this.waiters.push(resolve));
     return !this.finished;
@@ -570,7 +570,7 @@ export class AgentHost {
     const retryAfter = this.failedUpdates.get(release.version);
     if (retryAfter !== undefined && Date.now() < retryAfter) return;
     this.updateInFlight = release.version;
-    this.log(`Downloading Otti Connect ${release.version} …`);
+    this.log(`Downloading Octomerge Connect ${release.version} …`);
     void stageAndActivateRelease(this.configDir, release, this.stop.signal)
       .then(() => {
         if (this.stopping) return;
@@ -583,7 +583,7 @@ export class AgentHost {
         if (this.stopping) return;
         this.failedUpdates.set(release.version, Date.now() + UPDATE_RETRY_BACKOFF_MS);
         const message = error instanceof Error ? error.message : String(error);
-        this.log(`Couldn't prepare Otti Connect ${release.version} (${message}); retrying in ${UPDATE_RETRY_BACKOFF_MS / 60_000} min.`);
+        this.log(`Couldn't prepare Octomerge Connect ${release.version} (${message}); retrying in ${UPDATE_RETRY_BACKOFF_MS / 60_000} min.`);
       })
       .finally(() => {
         if (this.updateInFlight === release.version) this.updateInFlight = null;
@@ -596,14 +596,14 @@ export class AgentHost {
       if (!this.updateAnnounced) {
         this.updateAnnounced = true;
         this.log(
-          `Otti Connect ${this.stagedUpdate.version} is ready; restarting once ${this.turns.size} running ${this.turns.size === 1 ? "turn finishes" : "turns finish"}.`,
+          `Octomerge Connect ${this.stagedUpdate.version} is ready; restarting once ${this.turns.size} running ${this.turns.size === 1 ? "turn finishes" : "turns finish"}.`,
         );
       }
       return;
     }
     this.updating = true;
     this.stopping = true;
-    this.log(`Updating Otti Connect to ${this.stagedUpdate.version} …`);
+    this.log(`Updating Octomerge Connect to ${this.stagedUpdate.version} …`);
     this.stop.abort();
   }
 
@@ -649,7 +649,7 @@ export class AgentHost {
     const turn = new Turn(runId);
     // Reported from now on, so the server doesn't send the start again.
     this.turns.set(runId, turn);
-    const failed = (error: Error) => this.exited(turn, { code: null, signal: null, stderrTail: `Otti Connect couldn't start the turn's process: ${error.message}` });
+    const failed = (error: Error) => this.exited(turn, { code: null, signal: null, stderrTail: `Octomerge Connect couldn't start the turn's process: ${error.message}` });
     let child: ChildProcess;
     try {
       child = spawn(process.execPath, [process.argv[1]!, "turn"], { stdio: ["pipe", "pipe", "pipe"], detached: GROUPS, windowsHide: true });
@@ -753,7 +753,7 @@ export class AgentHost {
     turn.timers.push(setTimeout(() => this.signal(turn, "SIGTERM"), CANCEL_TERM_MS), setTimeout(() => this.signal(turn, "SIGKILL"), CANCEL_KILL_MS));
   }
 
-  /** A stop of Otti Connect itself: the input closes as for a cancel, but within the stop's few seconds (SIGTERM after 2 s, SIGKILL after 4 s). */
+  /** A stop of Octomerge Connect itself: the input closes as for a cancel, but within the stop's few seconds (SIGTERM after 2 s, SIGKILL after 4 s). */
   private end(turn: Turn): void {
     if (turn.exit) return;
     if (turn.state === "running") turn.state = "stopping";

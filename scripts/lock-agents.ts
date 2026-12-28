@@ -25,7 +25,7 @@ const MINIMUM_AGE_DAYS = 3;
 const LOCKS = join(import.meta.dirname, "..", "src", "agents", "locks");
 const PLATFORMS = ["linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64"];
 
-/** What each lock is made from, and the packages that hold the agent's builds for the platforms Otti Connect runs on. */
+/** What each lock is made from, and the packages that hold the agent's builds for the platforms Octomerge Connect runs on. */
 const AGENTS: Record<NpmAgent, { packages: Record<string, string>; builds: string[] }> = {
   "claude-code": {
     packages: CLAUDE_CODE.packages,
@@ -100,6 +100,6 @@ if (!process.argv.includes("--check"))
   }
 const wrong = kinds.flatMap((kind) => problems(kind).map((problem) => `src/agents/locks/${kind}.json: ${problem}`));
 if (wrong.length) {
-  console.error(`${wrong.join("\n")}\nMake the locks with \`bun scripts/lock-agents.ts\` in Otti Connect's folder.`);
+  console.error(`${wrong.join("\n")}\nMake the locks with \`bun scripts/lock-agents.ts\` in Octomerge Connect's folder.`);
   process.exit(1);
 }

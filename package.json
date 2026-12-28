@@ -2,7 +2,7 @@
   "name": "@octomerge/otti-connect",
   "version": "0.1.0",
   "private": true,
-  "description": "Otti Connect, Octomerge's open-source connector: runs a person's own signed-in coding agents (Claude Code, Codex, Antigravity's CLI), at the versions Octomerge tests, for Octomerge, speaking the Octomerge connector protocol (PROTOCOL.md).",
+  "description": "Octomerge Connect, Octomerge's open-source connector: runs a person's own signed-in coding agents (Claude Code, Codex, Antigravity's CLI), at the versions Octomerge tests, for Octomerge, speaking the Octomerge connector protocol (PROTOCOL.md).",
   "license": "MIT",
   "homepage": "https://octomerge.dev",
   "repository": {

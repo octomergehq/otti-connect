@@ -159,7 +159,7 @@ async function waitForApproval(baseUrl: string, start: DeviceStart, signal: Abor
         const token = text(state.token);
         if (token) return { token };
         // An approval that adds to a sign-in in place sends no token; this connector never asks for one.
-        throw new SignInError(`${baseUrl} approved the sign-in but sent no credential. Start Otti Connect again.`, "refused");
+        throw new SignInError(`${baseUrl} approved the sign-in but sent no credential. Start Octomerge Connect again.`, "refused");
       }
       case "denied":
         throw new SignInError("The sign-in was denied in the browser.", "denied");
@@ -168,7 +168,7 @@ async function waitForApproval(baseUrl: string, start: DeviceStart, signal: Abor
       case "consumed":
         return "gone";
       default:
-        throw new SignInError(`${baseUrl} answered the sign-in in a way Otti Connect doesn't know (${String(state.status)}).`, "refused");
+        throw new SignInError(`${baseUrl} answered the sign-in in a way Octomerge Connect doesn't know (${String(state.status)}).`, "refused");
     }
   }
   return "expired";
