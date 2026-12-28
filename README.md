@@ -137,6 +137,20 @@ prints the exact command, such as:
 Otti Connect has no sign-in command of its own for any agent, and nothing
 relays a sign-in code: you run each agent's own sign-in yourself.
 
+## Codex's Fast mode and Daybreak
+
+Octomerge's model menu offers them for the Codex models that OpenAI offers
+them for on the ChatGPT account you signed in to:
+
+- **Fast** is Codex's Fast mode: the same model answers faster and uses more
+  of your plan.
+- **Daybreak** refuses less in authorized security work, for accounts that
+  OpenAI approved for it. For such an account the menu also lists GPT-6 Sol.
+
+What a chat chooses there is what its turns run with, whatever Codex's own
+settings on the computer say. Otti Connect asks Codex what the account is
+offered whenever it checks its agents, with `codex debug models`.
+
 ## Your sign-ins
 
 - Each agent uses the sign-in it has on the computer: in `~/.claude`,

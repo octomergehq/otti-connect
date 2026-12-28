@@ -55,6 +55,19 @@ export const MAX_OUTPUT_CHUNK_BYTES = 256 * 1024;
 /** A host the server hasn't heard from for this long is offline: no new turn goes to it. */
 export const HOST_OFFLINE_AFTER_MS = 60_000;
 
+/**
+ * What one of an agent's models offers beside its efforts, as the agent says
+ * for the account it is signed in to: it depends on that account's plan, and
+ * Daybreak on OpenAI's approval of the account. A turn's start asks for them
+ * (protocol.ts, `StartMessage.agent`).
+ */
+export type ModelOptions = {
+  /** The speeds beside the standard one: `fast`, with the agent's own words for it ("2x speed, increased usage"). */
+  speeds?: Array<{ speed: "fast"; description?: string }>;
+  /** OpenAI's Daybreak: `choice`, each turn chooses it or not; `always`, OpenAI keeps it on for this account. */
+  daybreak?: "choice" | "always";
+};
+
 /** What a connector says about one agent on its computer. */
 export type AgentReport = {
   kind: AgentKind;
@@ -66,6 +79,8 @@ export type AgentReport = {
   signedIn?: boolean | null;
   /** The models the connector offers for it, by the agent's own names (Claude Code's aliases, Antigravity's models). */
   models?: string[];
+  /** What some of `models` offer beside their efforts, by the model's name; a model that offers nothing more is left out. */
+  modelOptions?: Record<string, ModelOptions>;
   /** A short note for the person: why it isn't usable, what to run. Never a credential or an account's identity. */
   detail?: string;
 };

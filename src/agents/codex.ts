@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
+import type { ModelOptions } from "../host-api";
 import { OWN_CALL_INPUT_MAX, OWN_CALL_OUTPUT_MAX, type ImageData, type TurnRefusal } from "../protocol";
 import { agentEnvironment, boundedValue, locateExecutable, storableText } from "../util";
 import { type AgentFactory, endedTurn } from "./agent";
@@ -30,8 +31,58 @@ export function locateCodex(): Program | null {
   return pinnedProgram("codex");
 }
 
+/** Codex's IDs for the service tiers a turn runs at: its Fast mode, and standard speed whatever the person's own Codex settings say. */
+const FAST_TIER = "priority";
+const STANDARD_TIER = "default";
+/** The access programs that are Daybreak, the one Codex's own apps choose first ahead, and the one without it. */
+const DAYBREAK_PROGRAMS = ["daybreakBlue", "daybreakRed"];
+const STANDARD_PROGRAM = "standard";
+
 type Input = { text: string; images: readonly ImageData[] };
-type Request = { kind: "initialize" | "thread" | "resume" | "turn" } | ({ kind: "steer" } & Input);
+type Request = { kind: "initialize" | "models" | "thread" | "resume" | "turn" } | ({ kind: "steer" } & Input);
+
+/** The access programs a turn of `model` may name, as Codex's `model/list` answers for the account it is signed in to;
+ * null when it doesn't say, as when Codex can't reach OpenAI and lists the models it ships. */
+function accessPrograms(result: Record<string, any> | undefined, model: string | undefined): string[] | null {
+  const models: any[] = Array.isArray(result?.data) ? result.data : [];
+  const found = model ? models.find((entry) => entry?.model === model) : models.find((entry) => entry?.isDefault);
+  const programs = found?.availableAccessPrograms?.cyber;
+  return Array.isArray(programs) ? programs.filter((program) => typeof program === "string") : null;
+}
+
+/**
+ * What Codex offers for some of its models beside their efforts, from the
+ * catalog `codex debug models` prints for the account it is signed in to:
+ * Fast mode, when the model has that service tier, and Daybreak, when OpenAI
+ * takes its access program from this account, which can't turn it off when it
+ * takes no other. A catalog that names no program for a model says nothing of
+ * Daybreak (Codex prints the one it ships while it can't reach OpenAI): then
+ * `previous` stays. Null when the output isn't such a catalog.
+ */
+export function codexModelOptions(stdout: string, models: readonly string[], previous: Record<string, ModelOptions> = {}): Record<string, ModelOptions> | null {
+  let catalog: { models?: unknown };
+  try {
+    catalog = JSON.parse(stdout);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(catalog?.models)) return null;
+  const options: Record<string, ModelOptions> = {};
+  for (const model of catalog.models) {
+    if (typeof model?.slug !== "string" || !models.includes(model.slug)) continue;
+    const fast = Array.isArray(model.service_tiers) ? model.service_tiers.find((tier: any) => tier?.id === FAST_TIER) : undefined;
+    const description = typeof fast?.description === "string" ? storableText(fast.description).trim().slice(0, 200) : "";
+    const programs: unknown[] = Array.isArray(model.available_access_programs?.cyber) ? model.available_access_programs.cyber : [];
+    const offered = programs.includes("daybreak_blue") || programs.includes("daybreak_red");
+    const daybreak = !programs.length ? previous[model.slug]?.daybreak : offered ? (programs.includes(STANDARD_PROGRAM) ? "choice" : "always") : undefined;
+    if (!fast && !daybreak) continue;
+    options[model.slug] = {
+      ...(fast ? { speeds: [{ speed: "fast", ...(description ? { description } : {}) }] } : {}),
+      ...(daybreak ? { daybreak } : {}),
+    };
+  }
+  return options;
+}
 
 /** What one of Codex's own calls was asked to do. */
 function callInput(item: Record<string, any>): unknown {
@@ -97,7 +148,8 @@ export const codexAgent: AgentFactory = async ({ start, emit, cwd }) => {
     emit({ type: "error", code: "cli_missing", message: "Codex isn't installed for Otti Connect on this computer. Otti Connect installs it when it starts (`otti-connect install` installs it now); then send the message again." });
     return endedTurn(127);
   }
-  const child = spawn(codex.file, [...codex.args, "app-server", "--disable", "shell_tool", "--disable", "unified_exec"], {
+  // Fast mode is the turn's own choice: a person who turned it off in their Codex settings may still ask for it here.
+  const child = spawn(codex.file, [...codex.args, "app-server", "--disable", "shell_tool", "--disable", "unified_exec", "--enable", "fast_mode"], {
     cwd,
     env: agentEnvironment(CODEX_REMOVED_ENV),
     stdio: ["pipe", "pipe", "inherit"],
@@ -126,6 +178,12 @@ export const codexAgent: AgentFactory = async ({ start, emit, cwd }) => {
   const streamed = new Set<string>();
   let lastError: TurnError | undefined;
   let failed = false;
+  /** Always named: the thread, and the person's own Codex settings, may have another one. */
+  const serviceTier = start.agent.speed === "fast" ? FAST_TIER : STANDARD_TIER;
+  /** Whether the thread runs in Fast mode, as Codex answers: it leaves out a tier the account or model doesn't have. */
+  let fast = false;
+  /** The access program every turn names, of those the account and model take (`model/list`); none: OpenAI's own choice. */
+  let cyberAccessProgram: string | undefined;
 
   const threadParams = (dynamic: boolean) => ({
     cwd,
@@ -134,9 +192,14 @@ export const codexAgent: AgentFactory = async ({ start, emit, cwd }) => {
     // the client's tools do the work.
     sandbox: "read-only",
     ...(start.agent.model ? { model: start.agent.model } : {}),
+    serviceTier,
     developerInstructions: `${start.instructions}\n\nHow Octomerge's tools reach you here: they are among your functions.`,
     ...(dynamic ? { serviceName: "Octomerge", dynamicTools: start.tools.map((tool) => ({ type: "function", name: tool.name, description: tool.description, inputSchema: tool.inputSchema })) } : {}),
   });
+  const openThread = () => {
+    if (start.session) request("thread/resume", { threadId: start.session, ...threadParams(false) }, { kind: "resume" });
+    else request("thread/start", threadParams(true), { kind: "thread" });
+  };
   const startTurn = () => {
     const next = queued.splice(0);
     if (!next.length || !thread) return;
@@ -148,6 +211,8 @@ export const codexAgent: AgentFactory = async ({ start, emit, cwd }) => {
         input: inputItems({ text: next.map((input) => input.text).join("\n\n"), images: next.flatMap((input) => input.images) }),
         ...(start.agent.model ? { model: start.agent.model } : {}),
         ...(start.agent.effort ? { effort: start.agent.effort } : {}),
+        serviceTier,
+        ...(cyberAccessProgram ? { cyberAccessProgram } : {}),
       },
       { kind: "turn" },
     );
@@ -169,9 +234,24 @@ export const codexAgent: AgentFactory = async ({ start, emit, cwd }) => {
       case "initialize":
         if (error) return end({ type: "error", code: "agent_failed", message: `Codex refused Octomerge's setup: ${error}` });
         send({ method: "initialized" });
-        if (start.session) request("thread/resume", { threadId: start.session, ...threadParams(false) }, { kind: "resume" });
-        else request("thread/start", threadParams(true), { kind: "thread" });
+        request("model/list", { includeHidden: true, limit: 200 }, { kind: "models" });
         return;
+      case "models": {
+        const programs = error ? null : accessPrograms(message.result, start.agent.model);
+        // Without an answer the turn asks for what it wants, and OpenAI decides.
+        const daybreak = programs ? DAYBREAK_PROGRAMS.find((program) => programs.includes(program)) : start.agent.daybreak ? DAYBREAK_PROGRAMS[0] : undefined;
+        // Never silently without it: the person would take the refusals that follow for Daybreak's.
+        if (start.agent.daybreak && !daybreak)
+          return end({
+            type: "error",
+            code: "agent_failed",
+            message: `Codex doesn't offer Daybreak for ${start.agent.model ?? "its default model"} on the computer Otti Connect runs on: OpenAI has to approve the ChatGPT account it is signed in to there. Turn Daybreak off, or sign Codex in to an approved account, then send the message again.`,
+          });
+        // An account that takes no program without Daybreak has it on whatever the turn asks for.
+        cyberAccessProgram = !start.agent.daybreak && programs?.includes(STANDARD_PROGRAM) ? STANDARD_PROGRAM : daybreak;
+        openThread();
+        return;
+      }
       case "resume":
       case "thread": {
         if (error && kind.kind === "resume") {
@@ -192,6 +272,7 @@ export const codexAgent: AgentFactory = async ({ start, emit, cwd }) => {
         const id = message.result?.thread?.id;
         if (typeof id !== "string") return end({ type: "error", code: "agent_failed", message: "Codex started no thread" });
         thread = id;
+        fast = message.result?.serviceTier === FAST_TIER;
         emit({ type: "session", id, resumed: kind.kind === "resume" });
         startTurn();
         return;
@@ -283,6 +364,7 @@ export const codexAgent: AgentFactory = async ({ start, emit, cwd }) => {
           outputTokens: Number(last.outputTokens ?? 0) || 0,
           ...(typeof last.cachedInputTokens === "number" ? { cacheReadTokens: last.cachedInputTokens } : {}),
           ...(typeof last.cacheWriteInputTokens === "number" ? { cacheWriteTokens: last.cacheWriteInputTokens } : {}),
+          ...(fast ? { speed: "fast" } : {}),
         });
         return;
       }

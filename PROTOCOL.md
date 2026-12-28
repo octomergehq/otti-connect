@@ -61,7 +61,14 @@ SIGTERM.
 - `turn.id` is the same each time the client starts the same turn again;
   `turn.messageId` identifies its first message.
 - `agent.kind` is `claude-code`, `codex` or `antigravity`. `model` and `effort`
-  are the CLI's own names.
+  are the CLI's own names. `speed` `"fast"` asks for the agent's faster mode,
+  which costs more (Codex's Fast mode); without it the turn runs at the
+  agent's standard speed, whatever the agent's own settings on this machine
+  say. `daybreak` `true` asks for OpenAI's Daybreak: where the signed-in
+  account isn't offered it for the model, the turn ends with an `error`
+  instead of running without it. Without it the turn runs without Daybreak,
+  unless OpenAI keeps it on for the account. The host says which models offer
+  them ([`modelOptions`](#register)).
 - `workspace.folder` names the agent's working folder, the same for every
   turn of a conversation. The files the agent works on are never on this
   machine: its own file and shell tools are off, and it does that work with
@@ -89,7 +96,7 @@ Every event has `seq`.
 | `tool_started` `{id, name, input}` | One of the agent's own tools started. |
 | `tool_completed` `{id, name, input, output: {text, isError?, exitCode?, details?}}` | It returned. One without a `tool_started` started and returned at once. |
 | `tool_call` `{id, callId?, name, input}` | The agent calls the client's tool `name` and waits for `tool_result` `id`. `callId` is the agent's own identity of the call when it has one that is unique beyond the turn. |
-| `usage` `{inputTokens, outputTokens, contextTokens?, cacheReadTokens?, cacheWriteTokens?, cacheWrite5mTokens?, cacheWrite1hTokens?}` | The tokens of the agent's latest model request or completed prompt. When active context window occupancy differs from `inputTokens` (for example, live context updates during a multi-step turn whose prompt completion reports cumulative totals), `contextTokens` carries the current context occupancy; context-only updates send `inputTokens: 0, outputTokens: 0, contextTokens`. The cache counts are parts of `inputTokens`; `cacheWrite5mTokens` and `cacheWrite1hTokens` are the parts of `cacheWriteTokens` that the model's provider keeps for five minutes and for an hour, which can cost different prices, each as far as the agent tells it. [Usage](#rules) says how the client adds the events up. |
+| `usage` `{inputTokens, outputTokens, contextTokens?, cacheReadTokens?, cacheWriteTokens?, cacheWrite5mTokens?, cacheWrite1hTokens?, speed?}` | The tokens of the agent's latest model request or completed prompt. When active context window occupancy differs from `inputTokens` (for example, live context updates during a multi-step turn whose prompt completion reports cumulative totals), `contextTokens` carries the current context occupancy; context-only updates send `inputTokens: 0, outputTokens: 0, contextTokens`. The cache counts are parts of `inputTokens`; `cacheWrite5mTokens` and `cacheWrite1hTokens` are the parts of `cacheWriteTokens` that the model's provider keeps for five minutes and for an hour, which can cost different prices, each as far as the agent tells it. `speed` is `fast` when the request ran in the agent's faster mode, which costs more: what ran, not what the start asked for. [Usage](#rules) says how the client adds the events up. |
 | `waiting` `{tasks: [{id, description}]}` | The agent answered, but background work it started keeps the turn open. |
 | `working` | It works again after `waiting`. |
 | `received` `{id}` | The connector took in the client's `message` `id`. |
@@ -210,10 +217,14 @@ agents).
   `installed`, `version` (as the agent's own program says it), `signedIn` (as
   the agent's own status command says it: `true`, `false`, or `null` when it
   has none to ask), `models` (the agent's own names for the models offered
-  for it, such as Claude Code's aliases), and `detail`, a short note for the
-  person (why it can't run, what to run). A report never holds a credential
-  or an account's identity, and comes from the agents' own commands, never
-  from their files.
+  for it, such as Claude Code's aliases), `modelOptions`, and `detail`, a
+  short note for the person (why it can't run, what to run). `modelOptions`
+  says by model what the signed-in account may choose beside the effort:
+  `speeds` (`fast`, with the agent's own words for it as `description`) and
+  `daybreak` (`choice`: each turn chooses OpenAI's Daybreak or not; `always`:
+  OpenAI keeps it on). A model that offers neither is left out. A report never
+  holds a credential or an account's identity, and comes from the agents' own
+  commands, never from their files.
 
 ### Poll
 
@@ -360,5 +371,5 @@ Errors are JSON `{error, code}`, and `error` is written for the person.
 ← 200 {"commands":[{"type":"check_agents","id":"2026-12-12T09:30:00.123Z"}],"outputBytes":{}}
 → POST /api/agent-hosts/connector/poll {"hostId":"7f3c…","agentsCheck":"2026-12-12T09:30:00.123Z","turns":[]}
    (the connector checks its agents meanwhile, then ends that poll and sends what it found)
-→ POST /api/agent-hosts/connector/poll {"hostId":"7f3c…","agents":[{"kind":"claude-code",…},{"kind":"codex","installed":true,"version":"0.177.3","signedIn":true,"models":["gpt-6.2-sol","gpt-6.3-astra"]},{"kind":"antigravity",…}],"agentsChecked":"2026-12-12T09:30:00.123Z","agentsCheck":"2026-12-12T09:30:00.123Z","turns":[]}
+→ POST /api/agent-hosts/connector/poll {"hostId":"7f3c…","agents":[{"kind":"claude-code",…},{"kind":"codex","installed":true,"version":"0.177.3","signedIn":true,"models":["gpt-6.2-sol","gpt-6.3-astra"],"modelOptions":{"gpt-6.2-sol":{"speeds":[{"speed":"fast","description":"2x speed, increased usage"}]},…}},{"kind":"antigravity",…}],"agentsChecked":"2026-12-12T09:30:00.123Z","agentsCheck":"2026-12-12T09:30:00.123Z","turns":[]}
 ```

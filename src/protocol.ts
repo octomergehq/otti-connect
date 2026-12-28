@@ -36,7 +36,16 @@ export type StartMessage = {
   protocol: number;
   /** The turn's identity, the same each time the client starts it again, and the identity of its first message. */
   turn: { id: string; messageId: string };
-  agent: { kind: AgentKind; model?: string; effort?: string };
+  /**
+   * The agent, and what the turn runs on, in the agent's own names for its
+   * models and efforts. `speed`: `fast` for the agent's faster mode, which
+   * costs more (Codex's Fast mode); without it, the agent's standard speed,
+   * whatever its own settings on this machine say. `daybreak`: `true` for
+   * OpenAI's Daybreak, for a model the connector reported it for (host-api.ts,
+   * `ModelOptions`); else the turn runs without it, unless OpenAI keeps it on
+   * for the account.
+   */
+  agent: { kind: AgentKind; model?: string; effort?: string; speed?: "fast"; daybreak?: boolean };
   /**
    * Where the agent works. The files it works on are not on this machine:
    * its own file and shell tools are turned off, and it does that work with
@@ -101,6 +110,10 @@ export type ToolCallEvent = { type: "tool_call"; id: string; callId?: string; na
  * provider keeps for five minutes and for an hour, which can cost different
  * prices; each is absent when the agent doesn't tell it.
  *
+ * `speed` is `fast` when the request ran in the agent's faster mode, which
+ * costs more: what ran, not what the start asked for. Absent: its standard
+ * speed, or the agent doesn't tell.
+ *
  * The client adds the requests up, each counted once: an event with the input
  * and cache counts of the one before it, and at least its output, tells the
  * same request again, with all its output so far.
@@ -114,6 +127,7 @@ export type UsageEvent = {
   cacheWriteTokens?: number;
   cacheWrite5mTokens?: number;
   cacheWrite1hTokens?: number;
+  speed?: "fast";
 };
 /** The agent answered, but background work it started keeps the turn open. */
 export type WaitingEvent = { type: "waiting"; tasks: Array<{ id: string; description: string }> };
