@@ -24,6 +24,7 @@ import {
   versionDir,
 } from "./agents/pinned";
 import { AGENT_LOCKS, type NpmAgent } from "./agents/locks";
+import { leftOutText } from "./agents/used";
 import { sleep } from "./http";
 import { tryLock } from "./lock";
 import type { AgentKind } from "./protocol";
@@ -73,9 +74,10 @@ export type InstallOutcome = {
    * `present`: installed before; `installed`: just now; `override`: an
    * `OTTI_CONNECT_*` variable names another program, so Octomerge Connect's own
    * isn't installed; `unsupported`: no pinned build for this platform;
-   * `failed`: with the reason in `detail`.
+   * `left-out`: not among the `kinds` to install; `failed`: with the reason in
+   * `detail`.
    */
-  state: "present" | "installed" | "override" | "unsupported" | "failed";
+  state: "present" | "installed" | "override" | "unsupported" | "left-out" | "failed";
   /** Why the agent isn't installed, as the report gives it to the person. */
   detail?: string;
   /** The same, without the agent's name: for a line that names it. */
@@ -86,12 +88,14 @@ export type InstallOutcome = {
 export type InstallOptions = {
   /** The agents folder. */
   dir: string;
+  /** The agents to install, all by default. The others stay as they are: installed before, or left out. */
+  kinds?: readonly AgentKind[];
   /** The platform to install for; this computer by default. Another platform's agents are installed without running them (a container's build). */
   target?: Target;
   /** Also remove older versions: only where no turn may use them. */
   prune: boolean;
   say: (line: string) => void;
-  /** Said once before the first install, when there is one. */
+  /** Said once before the first install, when there is one, with the agents left out: at a start. */
   intro?: string;
   signal?: AbortSignal;
 };
@@ -111,13 +115,17 @@ export async function installAgents(options: InstallOptions): Promise<InstallOut
   const foreign = !sameTarget(target, here);
   const outcomes = new Map<AgentKind, InstallOutcome>();
   const missing: AgentKind[] = [];
+  const leftOut: AgentKind[] = [];
   for (const kind of AGENT_KINDS) {
     const variable = foreign ? undefined : overrideOf(kind);
     const unsupported = unsupportedReason(kind, target);
     if (variable) outcomes.set(kind, { kind, state: "override", reason: `${variable} is set: Octomerge Connect runs what it names instead of installing its own copy.` });
     else if (unsupported) outcomes.set(kind, { kind, state: "unsupported", detail: unsupported, reason: unsupported });
     else if (complete(kind, options.dir, target) === true) outcomes.set(kind, { kind, state: "present", folder: versionDir(kind, options.dir) });
-    else missing.push(kind);
+    else if (options.kinds && !options.kinds.includes(kind)) {
+      leftOut.push(kind);
+      outcomes.set(kind, { kind, state: "left-out", reason: leftOutText(kind) });
+    } else missing.push(kind);
   }
   const ordered = () => AGENT_KINDS.map((kind) => outcomes.get(kind)!);
   if (!missing.length && !leftovers(options.dir, options.prune)) return ordered();
@@ -146,7 +154,10 @@ export async function installAgents(options: InstallOptions): Promise<InstallOut
         outcomes.set(kind, { kind, state: "present", folder: versionDir(kind, options.dir) });
         continue;
       }
-      if (options.intro && !introduced) options.say(options.intro);
+      if (options.intro && !introduced) {
+        options.say(options.intro);
+        for (const other of leftOut) options.say(`${nameOf(other)}: ${leftOutText(other)}`);
+      }
       introduced = true;
       if (state === "changed") options.say(`${nameOf(kind)} in ${versionDir(kind, options.dir)} changed since Octomerge Connect installed it (it may have updated itself): installing it again.`);
       outcomes.set(kind, await installOne(kind, options, target, foreign));
@@ -736,6 +747,8 @@ export function describeOutcomes(outcomes: readonly InstallOutcome[]): string[] 
         return `${name}  ${outcome.reason ?? ""}`;
       case "unsupported":
         return `${name}  not available: ${outcome.reason ?? ""}`;
+      case "left-out":
+        return `${name}  ${outcome.reason ?? ""}`;
       case "failed":
         return `${name}  not installed: ${outcome.reason ?? ""}`;
     }

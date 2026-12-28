@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 import { join } from "node:path";
-import { currentTarget, parseTarget, sameTarget, shellPath, type Target, targetLabel } from "./agents/pinned";
+import { AGENT_KINDS, currentTarget, parseTarget, sameTarget, shellPath, type Target, targetLabel } from "./agents/pinned";
 import { describeAgents, detectAgents } from "./agents/report";
+import { agentsToInstall } from "./agents/used";
 import {
   assertConfigWritable,
   ConfigError,
@@ -20,7 +21,7 @@ import { AgentHost, HostStop } from "./host";
 import { HOST_API_VERSION } from "./host-api";
 import { describeOutcomes, InstallError, installAgents, type InstallOptions, type InstallOutcome, linkPrograms } from "./install";
 import { lockHolder, LockError, takeLock } from "./lock";
-import { PROTOCOL_VERSION } from "./protocol";
+import { type AgentKind, PROTOCOL_VERSION } from "./protocol";
 import { isEarlierFormatToken, revokeSignIn, swapEarlierFormat } from "./signin";
 import { runTurn } from "./turn";
 import { isUpdateChild, resolveUpdatePolicy, runUpdaterLauncher } from "./updater";
@@ -30,26 +31,28 @@ import { CONNECTOR } from "./util";
  * otti-connect: runs the person's own signed-in coding agents (Claude Code,
  * Codex, Antigravity's CLI) for Octomerge, at the versions Octomerge tests.
  *
- *   otti-connect [start]    installs the agents it runs, if they aren't
- *                           installed, connects this computer to Octomerge as
- *                           an agent host (signing it in first) and runs its
- *                           turns
+ *   otti-connect [start]    installs the agents used on this computer, if
+ *                           they aren't installed, and meanwhile signs this
+ *                           computer in, if it isn't; then connects it to
+ *                           Octomerge as an agent host and runs its turns
  *   otti-connect status     the agents and their sign-ins
- *   otti-connect install    installs the agents it runs
+ *   otti-connect install    installs the agents it runs, or the ones named
  *   otti-connect logout     forgets and revokes this computer's sign-in
  *   otti-connect turn       one turn on stdin and stdout (PROTOCOL.md)
  *   otti-connect --version  the connector's version and protocol version
  */
-const USAGE = `Usage: ${CONNECTOR.name} [start | status | install | logout] [options]
+const USAGE = `Usage: ${CONNECTOR.name} [start | status | install [<agent> …] | logout] [options]
        ${CONNECTOR.name} turn
        ${CONNECTOR.name} --version
 
 Commands:
   start     Connect this computer to Octomerge as an agent host and run the
-            turns it sends (the default). Installs the agents first if they
-            aren't installed, and signs the computer in if it isn't
+            turns it sends (the default). Signs the computer in if it isn't,
+            and installs the agents you use on it if they aren't installed (all
+            of them when it finds none)
   status    Show the agents and their sign-ins, without connecting
-  install   Install the agents this version of Octomerge Connect runs, without connecting
+  install   Install the agents this version of Octomerge Connect runs, without connecting:
+            all of them, or the ones you name (${AGENT_KINDS.join(", ")})
   logout    Forget this computer's sign-in to Octomerge, and revoke it there
   turn      Run one turn, speaking the connector protocol on stdin and stdout
 
@@ -84,6 +87,8 @@ class UsageError extends Error {}
 type Command = "start" | "status" | "install" | "logout" | "turn" | "version" | "help";
 type Options = {
   command: Command;
+  /** The agents `install` names; all of them without. */
+  kinds?: AgentKind[];
   baseUrl?: string;
   label?: string;
   configDir: string;
@@ -99,6 +104,7 @@ const COMMANDS = ["start", "status", "install", "logout", "turn"];
 
 function parseArgs(args: readonly string[]): Options {
   let command: Command | undefined;
+  const kinds: AgentKind[] = [];
   const values: { baseUrl?: string; label?: string; configDir?: string; agentsDir?: string; platform?: string; binDir?: string } = {};
   let open = true;
   let autoUpdate: boolean | undefined;
@@ -138,6 +144,12 @@ function parseArgs(args: readonly string[]): Options {
       values[key] = value;
       continue;
     }
+    if (command === "install") {
+      const kind = AGENT_KINDS.find((candidate) => candidate === arg);
+      if (!kind) throw new UsageError(`${arg} isn't an agent Octomerge Connect installs: ${AGENT_KINDS.join(", ")}.`);
+      kinds.push(kind);
+      continue;
+    }
     if (command || !COMMANDS.includes(arg)) throw new UsageError(`Unknown command ${arg}.`);
     command = arg as Command;
   }
@@ -152,6 +164,7 @@ function parseArgs(args: readonly string[]): Options {
   const fromEnv = process.env.OTTI_CONNECT_AGENTS_DIR;
   return {
     command,
+    ...(kinds.length ? { kinds } : {}),
     ...(values.baseUrl !== undefined ? { baseUrl: parseBaseUrl(values.baseUrl, "--base-url") } : {}),
     ...(values.label !== undefined ? { label: values.label } : {}),
     configDir,
@@ -215,14 +228,6 @@ async function start(options: Options): Promise<number> {
     // A sign-in that can't be saved fails here, before anybody approves a code.
     if (!saved?.token) assertConfigWritable(options.configDir);
     say(`Octomerge Connect ${CONNECTOR.version} on ${process.platform} ${process.arch}, for ${baseUrl}`);
-    // No turn runs yet, so older versions of the agents can go once the new ones are in place.
-    const { outcomes, stopped } = await installStoppable({
-      dir: options.agentsDir,
-      prune: true,
-      intro: `Octomerge Connect runs the agents at the versions Octomerge tests with it, installed once in ${shellPath(options.agentsDir)}; any you installed yourself stay as they are.`,
-    });
-    if (stopped) return stopped === "SIGINT" ? 130 : 143;
-    const failures = new Map(outcomes.filter((outcome) => outcome.state === "failed").map((outcome) => [outcome.kind, outcome.detail ?? ""] as const));
     // A sign-in of Octomerge's earlier format is swapped for the current one, once the server issues it (signin.ts).
     let token = saved?.token;
     if (saved && token && isEarlierFormatToken(token)) {
@@ -247,7 +252,18 @@ async function start(options: Options): Promise<number> {
       open: options.open,
       token,
       hostId: saved?.hostId,
-      failures,
+      install: async (signal, only) => {
+        const outcomes = await installAgents({
+          dir: options.agentsDir,
+          kinds: only ? [only] : agentsToInstall(options.agentsDir),
+          // At the start no turn runs yet, so older versions of the agents can go once the new ones are in place.
+          prune: !only,
+          ...(only ? {} : { intro: `Octomerge Connect runs the agents at the versions Octomerge tests with it, installed once in ${shellPath(options.agentsDir)}; any you installed yourself stay as they are.` }),
+          say,
+          signal,
+        });
+        return new Map(outcomes.filter((outcome) => outcome.state === "failed").map((outcome) => [outcome.kind, outcome.detail ?? ""] as const));
+      },
       autoUpdate: policy.enabled && isUpdateChild(),
       ...(options.keepAwake !== undefined ? { keepAwake: options.keepAwake } : {}),
     }).run();
@@ -276,7 +292,8 @@ async function install(options: Options): Promise<number> {
   say(`Octomerge Connect ${CONNECTOR.version}: the agents it runs${foreign ? ` on ${targetLabel(target)}` : ""}, in ${options.agentsDir}`);
   // A running Octomerge Connect may use the older versions: it removes them itself when it starts next.
   const holder = foreign ? null : lockHolder(options.configDir);
-  const { outcomes, stopped } = await installStoppable({ dir: options.agentsDir, target, prune: !holder });
+  const { outcomes: all, stopped } = await installStoppable({ dir: options.agentsDir, target, prune: !holder, ...(options.kinds ? { kinds: options.kinds } : {}) });
+  const outcomes = options.kinds ? all.filter((outcome) => options.kinds!.includes(outcome.kind)) : all;
   if (stopped) return stopped === "SIGINT" ? 130 : 143;
   say(["", ...describeOutcomes(outcomes).map((line) => `  ${line}`)].join("\n"));
   if (holder) say(`\nOctomerge Connect runs with these agents now (process ${holder}): it removes older versions of them when it starts next.`);

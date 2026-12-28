@@ -8,7 +8,8 @@ import { AGENT_LABELS } from "./agent";
 import { AGY_ADDED_ENV, AGY_REMOVED_ENV, locateAgy } from "./antigravity";
 import { CLAUDE_ADDED_ENV, CLAUDE_REMOVED_ENV, claudeExecutable, locateSdk } from "./claude";
 import { CODEX_REMOVED_ENV, codexModelOptions, locateCodex } from "./codex";
-import { AGENT_NAMES, agentCommand, overrideOf, type Program, targetLabel, currentTarget, unsupportedReason } from "./pinned";
+import { AGENT_NAMES, agentCommand, agentsDir, overrideOf, type Program, targetLabel, currentTarget, unsupportedReason } from "./pinned";
+import { agentsToInstall, leftOutText } from "./used";
 
 /**
  * What Octomerge Connect tells Octomerge about the agents on this computer: for
@@ -17,7 +18,8 @@ import { AGENT_NAMES, agentCommand, overrideOf, type Program, targetLabel, curre
  * copies (src/install.ts), and it runs only their own commands (`--version`,
  * `claude auth status`, `codex login status`, `codex debug models`,
  * `agy models`), with the environment a turn gives them (no API keys), and
- * reads none of their files. Their output is read for a version, models and
+ * reads none of their files. One that isn't used on this computer isn't
+ * installed, and the report says that it can be (`download`). Their output is read for a version, models and
  * what those offer, or a yes or no, and never kept: an account's identity
  * never reaches the report.
  */
@@ -40,8 +42,8 @@ const ANTIGRAVITY_MODEL_EFFORT = /-(?:low|medium|high|xhigh|max)$/;
 /** Antigravity models Octomerge Connect offers: Carbon and Neon only (`agy models` lists many more). */
 const ANTIGRAVITY_ALLOWED_MODEL = /^gemini-\d+(?:\.\d+)*-(?:carbon|neon)$/;
 
-/** What the installer found at this start: why an agent it couldn't install isn't there. */
-export type ReportContext = { failures?: ReadonlyMap<AgentKind, string>; previous?: readonly AgentReport[] };
+/** What the installer found: why an agent it couldn't install isn't there, and which are on their way. */
+export type ReportContext = { failures?: ReadonlyMap<AgentKind, string>; installing?: ReadonlySet<AgentKind>; previous?: readonly AgentReport[] };
 
 type CommandResult = { code: number | null; stdout: string; stderr: string; timedOut: boolean; failed?: string };
 
@@ -151,9 +153,17 @@ const headless = () => process.platform === "linux" && !process.env.DISPLAY && !
 function notInstalled(kind: AgentKind, context: ReportContext): AgentReport {
   const pin = PINNED_AGENTS[kind];
   const variable = overrideOf(kind);
+  const unsupported = unsupportedReason(kind);
+  const failure = context.failures?.get(kind);
+  const running = context.installing?.has(kind) ?? false;
+  const leftOut = !unsupported && !variable && !failure && !agentsToInstall(agentsDir()).includes(kind);
+  // What the person can have installed: an agent left out, and one whose install failed.
+  const download = !unsupported && !variable && (leftOut || failure || running) ? { download: { megabytes: pin.downloadMB, ...(running ? { running } : failure ? { failed: true } : {}) } } : {};
+  if (running) return { kind, installed: false, ...download };
   const detail =
-    unsupportedReason(kind) ??
-    context.failures?.get(kind) ??
+    unsupported ??
+    failure ??
+    (leftOut ? `${AGENT_NAMES[kind]} ${pin.version}: ${leftOutText(kind)}` : undefined) ??
     (variable === "OTTI_CONNECT_HOME"
       ? `OTTI_CONNECT_HOME names ${process.env.OTTI_CONNECT_HOME}, which doesn't hold the Claude Agent SDK with @modelcontextprotocol/sdk and zod beside it.`
       : variable === "OTTI_CONNECT_CLAUDE"
@@ -161,7 +171,7 @@ function notInstalled(kind: AgentKind, context: ReportContext): AgentReport {
         : variable
           ? `${variable} names ${process.env[variable]}, which isn't a program Octomerge Connect can run.`
           : `\`otti-connect start\` installs ${AGENT_NAMES[kind]} ${pin.version} (a ${pin.downloadMB} MB download), and so does \`otti-connect install\`.`);
-  return { kind, installed: false, detail };
+  return { kind, installed: false, detail, ...download };
 }
 
 async function claudeReport(context: ReportContext): Promise<AgentReport> {

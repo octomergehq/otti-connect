@@ -8,8 +8,8 @@
  * the browser, where Octomerge grants the sign-in an agent host needs. With
  * the token it registers as an agent host, then polls for commands: a turn to
  * start, a line of input for a running turn, a turn to stop, and, for a
- * connector that takes them, a check of its agents now and its computer's
- * setting for staying awake while they work. Each turn is the
+ * connector that takes them, a check of its agents now, an agent to install
+ * and its computer's setting for staying awake while they work. Each turn is the
  * connector protocol (protocol.ts) carried over HTTPS: the server's lines
  * arrive as `input` commands, in order; the connector uploads what the turn
  * writes to its standard output as `output` chunks at byte offsets, and the
@@ -83,6 +83,13 @@ export type AgentReport = {
   modelOptions?: Record<string, ModelOptions>;
   /** A short note for the person: why it isn't usable, what to run. Never a credential or an account's identity. */
   detail?: string;
+  /**
+   * The connector can download it when the person asks (`install_agent`): it
+   * isn't installed, since it wasn't found on this computer, or its last
+   * download failed (`failed`, and `detail` says why). `megabytes`: about how
+   * much; `running` while it does.
+   */
+  download?: { megabytes: number; running?: boolean; failed?: boolean };
 };
 
 /**
@@ -90,9 +97,9 @@ export type AgentReport = {
  * it was built from (Octomerge's releases stamp it in; a development build has
  * none): a production build of the same content counts as the version an
  * Octomerge environment targets, as its other programs do. `commands` names
- * the optional commands it takes (CHECK_AGENTS_COMMAND, KEEP_AWAKE_COMMAND),
- * beyond a turn's `start`, `input` and `cancel`, which every connector takes:
- * the server sends none it doesn't list.
+ * the optional commands it takes (CHECK_AGENTS_COMMAND, INSTALL_AGENT_COMMAND,
+ * KEEP_AWAKE_COMMAND), beyond a turn's `start`, `input` and `cancel`, which
+ * every connector takes: the server sends none it doesn't list.
  */
 export type ConnectorInfo = { name: string; version: string; protocol: number; contentDigest?: string | null; commands?: string[] };
 
@@ -191,6 +198,14 @@ export type HostCommand =
    */
   | { type: "check_agents"; id: string }
   /**
+   * Install an agent that isn't there (`AgentReport.download`): the person
+   * asked for it in Octomerge. Only to a connector whose `commands` list it,
+   * which decides the version. The next poll brings the agents, with the
+   * download `running`; an agent that is installed, or on its way, stays as it
+   * is. The server sends it until then, a minute at most.
+   */
+  | { type: "install_agent"; kind: AgentKind }
+  /**
    * Turn on or off that the computer is kept awake while turns run there: the
    * person changed it in Octomerge at `at`. Only to a connector whose
    * `commands` list it, and only until its polls report that it was taken
@@ -201,6 +216,8 @@ export type HostCommand =
 
 /** The optional command that asks a connector to check its agents now (`ConnectorInfo.commands`). */
 export const CHECK_AGENTS_COMMAND = "check_agents" satisfies HostCommand["type"];
+/** The optional command that asks a connector to install one of its agents (`AgentReport.download`). */
+export const INSTALL_AGENT_COMMAND = "install_agent" satisfies HostCommand["type"];
 /** The optional command that changes whether its computer is kept awake while turns run there. */
 export const KEEP_AWAKE_COMMAND = "keep_awake" satisfies HostCommand["type"];
 

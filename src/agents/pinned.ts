@@ -156,6 +156,15 @@ export function installedDir(kind: AgentKind, dir = agentsDir(), target: Target 
   return manifestMatches(folder, kind, target) ? folder : null;
 }
 
+/** Whether Octomerge Connect installed the agent here before, in any version. */
+export function installedBefore(kind: AgentKind, dir = agentsDir()): boolean {
+  try {
+    return readdirSync(join(dir, kind)).some((version) => !version.startsWith(".") && existsSync(join(dir, kind, version, MANIFEST_FILE)));
+  } catch {
+    return false;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Programs
 // ---------------------------------------------------------------------------

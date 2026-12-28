@@ -211,14 +211,18 @@ agents).
 - `platform` (`darwin arm64`, `linux x64`, …), `connector` (`{name, version,
   protocol, contentDigest?, commands?}`: `contentDigest` is the digest of the
   release it was built from, as in `hello`; `commands` names the optional
-  commands it takes, `check_agents` and `keep_awake`, and the server sends it
-  no other), and `hostApi`, the version the connector speaks.
+  commands it takes, `check_agents`, `install_agent` and `keep_awake`, and the
+  server sends it no other), and `hostApi`, the version the connector speaks.
 - `agents`: an `AgentReport` for each agent the connector drives: `kind`,
   `installed`, `version` (as the agent's own program says it), `signedIn` (as
   the agent's own status command says it: `true`, `false`, or `null` when it
   has none to ask), `models` (the agent's own names for the models offered
-  for it, such as Claude Code's aliases), `modelOptions`, and `detail`, a
-  short note for the person (why it can't run, what to run). `modelOptions`
+  for it, such as Claude Code's aliases), `modelOptions`, `detail`, a
+  short note for the person (why it can't run, what to run), and `download`,
+  for an agent that isn't installed and that the connector can install when the
+  person asks (`install_agent`): `megabytes`, about how much that downloads,
+  `running` while it does, and `failed` when the last try failed, with the
+  reason in `detail`. `modelOptions`
   says by model what the signed-in account may choose beside the effort:
   `speeds` (`fast`, with the agent's own words for it as `description`) and
   `daybreak` (`choice`: each turn chooses OpenAI's Daybreak or not; `always`:
@@ -277,6 +281,14 @@ commands come in order (a turn's `start` before its inputs):
   gets another check after it. `id` is opaque; a newer request replaces one
   not yet answered, and the server sends a request for a couple of minutes
   at most.
+- `install_agent {kind}`, only to a connector whose `connector.commands` list
+  it: install an agent that its last report offers as a `download`. The person
+  pressed Download beside it in Octomerge (Settings → Your agents). The
+  connector decides the version, and installs it beside its turns. Its next
+  poll brings the agents, with the download `running`, and a later one what
+  became of it; an agent that is installed, or on its way, stays as it is. The
+  server sends the command until a poll brings the agents, for a minute at
+  most.
 - `keep_awake {on, at}`, only to a connector whose `connector.commands` list
   it: turn the computer's setting on or off, as the person did in Octomerge
   (Settings → Your agents) at `at`, by the server's clock. Take each once, and
@@ -353,7 +365,7 @@ Errors are JSON `{error, code}`, and `error` is written for the person.
 ← 201 {"requestId":"5b1e…","deviceCode":"…","userCode":"K7QD-4XNM","verificationUri":"https://octomerge.dev/auth","verificationUriComplete":"https://octomerge.dev/auth?code=K7QD-4XNM","expiresAt":"…","intervalMs":5000}
 → POST /api/auth/device/poll/5b1e… {"deviceCode":"…"}
 ← 200 {"status":"approved","credentialId":"…","scopes":["agents"],"token":"…"}
-→ POST /api/agent-hosts/connector/register {"hostApi":1,"label":"mac-mini","platform":"darwin arm64","connector":{"name":"otti-connect","version":"1.0.0","contentDigest":"…","protocol":1,"commands":["check_agents","keep_awake"]},"agents":[{"kind":"claude-code","installed":true,"version":"2.1.354","signedIn":true,"models":["sonnet","opus","haiku"]},{"kind":"codex","installed":true,"version":"0.177.3","signedIn":false,"detail":"…"},{"kind":"antigravity","installed":false,"detail":"…"}]}
+→ POST /api/agent-hosts/connector/register {"hostApi":1,"label":"mac-mini","platform":"darwin arm64","connector":{"name":"otti-connect","version":"1.0.0","contentDigest":"…","protocol":1,"commands":["check_agents","install_agent","keep_awake"]},"agents":[{"kind":"claude-code","installed":true,"version":"2.1.354","signedIn":true,"models":["sonnet","opus","haiku"]},{"kind":"codex","installed":true,"version":"0.177.3","signedIn":false,"detail":"…"},{"kind":"antigravity","installed":false,"detail":"…"}]}
 ← 200 {"hostId":"7f3c…","label":"mac-mini","hostApi":1}
 → POST /api/agent-hosts/connector/poll {"hostId":"7f3c…","turns":[]}
 ← 200 {"commands":[{"type":"start","runId":"cli-3f2a…"},{"type":"input","runId":"cli-3f2a…","seq":1,"data":"{\"type\":\"start\",…}\n","eof":false}],"outputBytes":{}}

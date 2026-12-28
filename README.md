@@ -26,15 +26,16 @@ npx --registry https://npm.octomerge.dev @octomerge/otti-connect@latest
 
 That is the whole setup:
 
-1. **The first time, it installs the agents** it runs, at the versions
-   Octomerge tests with it ([The agents](#the-agents)): about 470 MB to
-   download, 1.2 GB on disk. Later starts use them.
-2. **It signs the computer in to Octomerge**: it shows a code and an address,
+1. **It signs the computer in to Octomerge**: it shows a code and an address,
    and you approve the code in your browser, where you're signed in to
    Octomerge. The computer is then one of your **agent hosts**, under
    Settings → Your agents. The sign-in is saved in
    `~/.otti-connect/connect.json`, readable only by you, and Octomerge Connect never
    prints it.
+2. **Meanwhile, the first time, it installs the agents you use** on that
+   computer, at the versions Octomerge tests with it
+   ([The agents](#the-agents)): 100 to 190 MB to download for each. Later
+   starts use them.
 3. **It runs.** It asks each agent's own status command whether it is signed
    in, tells Octomerge, and waits for turns: your chats run their agent here
    while it runs. It prints a line when a turn starts and ends, never what the
@@ -88,6 +89,14 @@ it:
 | Codex | 0.177.3 | `@openai/codex` from npm | `codex app-server` (JSON-RPC 2.0) | dynamic tools | 180 MB, 450 MB |
 | Antigravity's CLI | 1.5.16 | Google's release archive, checked against its SHA-512 | `agy acp` (Agent Client Protocol) | an MCP server on the loopback interface | 100 MB, 280 MB |
 
+- **Only the ones you use.** Octomerge Connect installs an agent that is used on
+  the computer: its own folder is in your home folder (`~/.claude`, `~/.codex`,
+  `~/.gemini/antigravity-cli`), or its program is installed. It only looks
+  whether they are there, and reads nothing in them. When it finds none of the
+  three, it installs all of them. To get another one, press **Download** beside
+  it in Settings → Your agents, or run `otti-connect install codex` (or
+  `claude-code`, `antigravity`). One that you begin to use later comes by itself
+  within a few minutes.
 - **Where they live.** In `~/.otti-connect/agents/`, a folder per agent and
   version: `claude-code/2.1.354/`, `codex/0.177.3/`, `antigravity/1.5.16/`.
   Octomerge Connect installs them with npm (from npm's public registry,
@@ -111,7 +120,8 @@ it:
 - **Your own installs stay as they are.** Octomerge Connect never runs, changes or
   updates the `claude`, `codex` or `agy` you installed yourself. Both use the
   same sign-ins, which live in your home folder, not in the program.
-- `otti-connect install` installs them without connecting, and
+- `otti-connect install` installs them without connecting, all of them or the
+  ones you name, and
   `otti-connect status` shows them with their sign-ins.
 
 ## Sign in to the agents
@@ -191,7 +201,7 @@ doesn't go to sleep by itself: there it does nothing.
 
 | Command | |
 | --- | --- |
-| `otti-connect`, `otti-connect start` | Installs the agents it lacks, signs the computer in if it isn't, connects it and runs its turns |
+| `otti-connect`, `otti-connect start` | Signs the computer in if it isn't, installs the agents you use that it lacks, connects it and runs its turns |
 | `otti-connect status` | The agents, their versions and sign-ins, and this computer's sign-in to Octomerge, without connecting |
 | `otti-connect install` | Installs the agents without connecting |
 | `otti-connect logout` | Forgets this computer's sign-in and revokes it in Octomerge |
@@ -232,10 +242,12 @@ agent inside it, once; the sign-ins stay in its volume.
 
 ## Troubleshooting
 
-- **An agent shows as not installed.** `otti-connect status` says why: no
-  network, no npm, a download that didn't match its checksum, no build for
-  this platform. Octomerge Connect goes on with the other agents and tries again
-  at its next start; `otti-connect install` tries at once.
+- **An agent shows as not installed, or not found on the computer.**
+  `otti-connect status` says why: it isn't used there
+  ([The agents](#the-agents)), or there was no network, no npm, a download that
+  didn't match its checksum, no build for this platform. Octomerge Connect goes on
+  with the other agents and tries again at its next start; **Download** in
+  Settings → Your agents or `otti-connect install` tries at once.
 - **npm isn't found.** Octomerge Connect installs Claude Code and Codex with npm:
   install Node.js with npm (the installers from nodejs.org and most package
   managers include it).

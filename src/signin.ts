@@ -75,8 +75,9 @@ function openInBrowser(url: string): void {
  * Signs this computer in and resolves with the token. `say` prints for the
  * person; the token is never printed. Throws SignInError when the person
  * denies the code, the server refuses the sign-in, or `signal` stops it.
+ * `prompted` is called whenever a code was printed.
  */
-export async function deviceSignIn(input: { baseUrl: string; deviceName: string; open: boolean; signal: AbortSignal; say: (text: string) => void }): Promise<string> {
+export async function deviceSignIn(input: { baseUrl: string; deviceName: string; open: boolean; signal: AbortSignal; say: (text: string) => void; prompted?: () => void }): Promise<string> {
   const { baseUrl, signal, say } = input;
   const stopped = () => new SignInError("Stopped before the sign-in was approved.", "stopped");
   let retryMs = 1_000;
@@ -108,6 +109,7 @@ export async function deviceSignIn(input: { baseUrl: string; deviceName: string;
     unreachable = false;
     retryMs = 1_000;
     say(renderPrompt(start));
+    input.prompted?.();
     if (input.open && process.stdout.isTTY) openInBrowser(start.verificationUriComplete);
     const outcome = await waitForApproval(baseUrl, start, signal);
     if (typeof outcome === "object") return outcome.token;

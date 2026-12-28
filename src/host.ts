@@ -1,12 +1,15 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
-import { describeAgents, detectAgents, type ReportContext } from "./agents/report";
+import { AGENT_KINDS } from "./agents/pinned";
+import { describeAgents, detectAgents } from "./agents/report";
+import { usedHere } from "./agents/used";
 import { configPath, writeConnectConfig } from "./config";
 import {
   type AgentReport,
   CHECK_AGENTS_COMMAND,
   HOST_API_PATHS,
   HOST_API_VERSION,
+  INSTALL_AGENT_COMMAND,
   KEEP_AWAKE_COMMAND,
   MAX_OUTPUT_CHUNK_BYTES,
   POLL_WAIT_MS,
@@ -61,6 +64,8 @@ const CANCEL_KILL_MS = 20_000;
 /** After a turn's process exited: SIGKILL for whatever it left running, and how long its output may take to end. */
 const LEFTOVER_KILL_MS = 5_000;
 const OUTPUT_END_MS = 2_000;
+/** How long the first install waits for the sign-in's code to be printed before its own lines. */
+const PROMPT_WAIT_MS = 5_000;
 /** How long a stop waits for the turns' exits to reach Octomerge. */
 const SHUTDOWN_MS = 5_000;
 /** How long the last poll, which says the computer is stopping, may take. */
@@ -70,7 +75,7 @@ const RETRY_MAX_MS = 30_000;
 /** How often the agents are checked again by themselves; the server can ask for a check sooner (`check_agents`). */
 const AGENT_CHECK_MS = 3 * 60_000;
 /** The optional commands of the agent host API this connector takes (`ConnectorInfo.commands`). */
-const COMMANDS: string[] = [CHECK_AGENTS_COMMAND, KEEP_AWAKE_COMMAND];
+const COMMANDS: string[] = [CHECK_AGENTS_COMMAND, INSTALL_AGENT_COMMAND, KEEP_AWAKE_COMMAND];
 /** The longest `check_agents` id taken: the server's are short, and polls report it back. */
 const MAX_CHECK_ID_LENGTH = 100;
 /** Turns run in process groups of their own, so a stop reaches what they started and Ctrl+C in the terminal reaches only Octomerge Connect. */
@@ -190,8 +195,9 @@ export type HostOptions = {
   /** The saved sign-in for `baseUrl`, if there is one. */
   token?: string;
   hostId?: string;
-  /** The agents the installer couldn't install at this start, with why: they are reported so until the next start. */
-  failures?: ReadonlyMap<AgentKind, string>;
+  /** Installs the agents used on this computer before it connects, and `only` one later, when the person asks for it or
+   * begins to use it here. Resolves with those it couldn't install, and why: they are reported so until the next try. */
+  install: (signal: AbortSignal, only?: AgentKind) => Promise<ReadonlyMap<AgentKind, string>>;
   /** Stage and restart into newer Octomerge Connect releases advertised by the server when idle. */
   autoUpdate?: boolean;
   /** `--keep-awake` or `--no-keep-awake`: this computer's setting from this start on. */
@@ -226,9 +232,9 @@ export class AgentHost {
   private checksSent = 0;
   private agentTimer?: NodeJS.Timeout;
   private stopping = false;
-  /** Stopped by SIGINT or SIGTERM, not by trouble. */
-  private signalled = false;
-  /** Stops the poll, a sign-in and the waits between tries. */
+  /** The signal that stopped it (SIGINT or SIGTERM); null for a stop by trouble. */
+  private signalled: NodeJS.Signals | null = null;
+  /** Stops the poll, a sign-in, the agents' install and the waits between tries. */
   private readonly stop = new AbortController();
   private pollAbort?: AbortController;
   /** Trouble an upload ran into, for the main loop: a sign-in that stopped working, a host that is gone. */
@@ -236,7 +242,11 @@ export class AgentHost {
   private waiters: Array<() => void> = [];
   private reachable = true;
   private finished = false;
-  private readonly report: ReportContext;
+  /** Why agents aren't there that should be, by the last try to install them. */
+  private readonly failures = new Map<AgentKind, string>();
+  /** The agents being installed now, one after the other, beside the turns. */
+  private readonly installing = new Set<AgentKind>();
+  private installs: Promise<void> = Promise.resolve();
   private updating = false;
   private stagedUpdate: { version: string } | null = null;
   private updateAnnounced = false;
@@ -252,7 +262,6 @@ export class AgentHost {
     this.label = options.label;
     this.token = options.token;
     this.hostId = options.hostId;
-    this.report = { ...(options.failures ? { failures: options.failures } : {}) };
     this.keepAwake = new KeepAwake({
       program: CONNECTOR.name,
       working: () => {
@@ -280,12 +289,25 @@ export class AgentHost {
     process.on("SIGINT", onSignal);
     process.on("SIGTERM", onSignal);
     try {
-      this.agents = await detectAgents(this.report);
+      // The person approves this computer while its agents are installed, which can take minutes the first time: neither
+      // waits for the other. A sign-in that is denied or refused stops the install.
+      let signingIn: Promise<void> | null = null;
+      if (!this.token) {
+        const prompted = new Promise<void>((resolve) => {
+          signingIn = this.signIn(resolve);
+        });
+        signingIn!.catch(() => this.stop.abort());
+        await Promise.race([prompted, sleep(PROMPT_WAIT_MS, this.stop.signal)]);
+      }
+      for (const [kind, reason] of await this.options.install(this.stop.signal)) this.failures.set(kind, reason);
+      if (this.signalled) return this.signalled === "SIGINT" ? 130 : 143;
+      await signingIn;
+      this.agents = await this.detect();
       this.say(["Agents on this computer:", ...describeAgents(this.agents).map((line) => `  ${line}`)].join("\n"));
       this.agentTimer = setInterval(() => void this.checkAgents(), AGENT_CHECK_MS);
       this.agentTimer.unref();
       void this.keepAwake.start();
-      await this.loop();
+      await this.loop(signingIn !== null);
       await this.drain();
       return this.updating ? UPDATE_RESTART_EXIT_CODE : 0;
     } catch (error) {
@@ -304,10 +326,9 @@ export class AgentHost {
     }
   }
 
-  private async loop(): Promise<void> {
+  /** `fresh`: the sign-in was approved just now, so a refusal of it is not one to sign in again for. */
+  private async loop(fresh: boolean): Promise<void> {
     let retryMs = RETRY_MIN_MS;
-    // The sign-in was approved just now: a refusal of it is not one to sign in again for.
-    let fresh = false;
     while (!this.stopping) {
       try {
         this.raiseFlagged();
@@ -344,9 +365,9 @@ export class AgentHost {
   // Sign-in and registration
   // -------------------------------------------------------------------------
 
-  private async signIn(): Promise<void> {
+  private async signIn(prompted?: () => void): Promise<void> {
     if (!this.connectedOnce) this.say(`\nThis computer isn't signed in to ${this.baseUrl} yet.`);
-    const token = await deviceSignIn({ baseUrl: this.baseUrl, deviceName: this.label, open: this.options.open, signal: this.stop.signal, say: (text) => this.say(text) });
+    const token = await deviceSignIn({ baseUrl: this.baseUrl, deviceName: this.label, open: this.options.open, signal: this.stop.signal, say: (text) => this.say(text), ...(prompted ? { prompted } : {}) });
     this.token = token;
     this.hostId = undefined;
     this.registered = false;
@@ -592,6 +613,8 @@ export class AgentHost {
 
   private maybeActivateUpdate(): void {
     if (!this.stagedUpdate || this.stopping || this.updating) return;
+    // An agent on its way arrives first: the next start wouldn't know that it was asked for.
+    if (this.installing.size) return;
     if (this.turns.size > 0) {
       if (!this.updateAnnounced) {
         this.updateAnnounced = true;
@@ -611,6 +634,13 @@ export class AgentHost {
     if (!isRecord(command)) return;
     if (command.type === CHECK_AGENTS_COMMAND) {
       if (typeof command.id === "string" && command.id && command.id.length <= MAX_CHECK_ID_LENGTH) this.takeCheck(command.id);
+      return;
+    }
+    if (command.type === INSTALL_AGENT_COMMAND) {
+      const kind = AGENT_KINDS.find((candidate) => candidate === command.kind);
+      if (kind) this.installAgent(kind);
+      // The next poll brings the agents whether or not anything changed: the server stops asking then.
+      this.checksDone++;
       return;
     }
     if (command.type === KEEP_AWAKE_COMMAND) {
@@ -955,7 +985,8 @@ export class AgentHost {
         // The check the server asked for that this one answers: the last one taken before it begins.
         const answers = this.checkTaken;
         const asked = answers !== undefined && answers !== this.checkAnswered;
-        const agents = await detectAgents({ ...this.report, previous: this.agents });
+        this.installNewlyUsed();
+        const agents = await this.detect();
         if (this.stopping) return;
         const changed = JSON.stringify(agents) !== JSON.stringify(this.agents);
         this.agents = agents;
@@ -968,6 +999,38 @@ export class AgentHost {
     } finally {
       this.checking = false;
     }
+  }
+
+  private detect(): Promise<AgentReport[]> {
+    return detectAgents({ failures: this.failures, installing: this.installing, previous: this.agents });
+  }
+
+  /** The person began to use an agent here that wasn't installed: they get it without asking. */
+  private installNewlyUsed(): void {
+    for (const { kind, download } of this.agents) if (download && !this.failures.has(kind) && usedHere(kind)) this.installAgent(kind);
+  }
+
+  /** Installs an agent beside the turns, if it isn't there or on its way: `install_agent`, or one newly used here. The
+   * next poll says that it is on its way, and a check afterwards what became of it. */
+  private installAgent(kind: AgentKind): void {
+    const agent = this.agents.find((candidate) => candidate.kind === kind);
+    if (!agent?.download || this.installing.has(kind) || this.stopping) return;
+    this.installing.add(kind);
+    this.failures.delete(kind);
+    this.agents = this.agents.map((other) => (other === agent ? { kind, installed: false, download: { ...agent.download!, running: true } } : other));
+    this.repoll();
+    this.installs = this.installs
+      .then(() => this.options.install(this.stop.signal, kind))
+      .then((failures) => {
+        const reason = failures.get(kind);
+        if (reason) this.failures.set(kind, reason);
+      })
+      .catch((error: unknown) => void this.failures.set(kind, (error as Error).message))
+      .finally(() => {
+        this.installing.delete(kind);
+        if (this.checking) this.checkAgain = true;
+        else void this.checkAgents();
+      });
   }
 
   /** `check_agents`: a check now, or once the one that runs has finished, as it may have begun before the sign-in. */
@@ -990,7 +1053,7 @@ export class AgentHost {
       process.exit(signal === "SIGINT" ? 130 : 143);
     }
     this.stopping = true;
-    this.signalled = true;
+    this.signalled = signal;
     const running = [...this.turns.values()].filter((turn) => !turn.exit);
     this.say(`\n${clock()} Stopping${running.length ? `: ending ${running.length} running turn${running.length === 1 ? "" : "s"}` : ""}.`);
     this.stop.abort();
