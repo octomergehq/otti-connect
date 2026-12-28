@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
 import type { AgentKind } from "../protocol";
 import { ANTIGRAVITY, CLAUDE_CODE, CODEX, PINNED_AGENTS } from "../versions";
+import { lockDigest } from "./locks";
 
 /**
  * Where Otti Connect's own copies of the agents are. The agents folder holds
@@ -125,7 +126,8 @@ export function pinnedSpec(kind: AgentKind, target: Target = currentTarget()): R
   const platform = targetKey(target);
   switch (kind) {
     case "claude-code":
-      return { agent: kind, version: CLAUDE_CODE.version, packages: CLAUDE_CODE.packages, platform };
+      // The pinned packages depend on about 100 others, which only the lock names.
+      return { agent: kind, version: CLAUDE_CODE.version, packages: CLAUDE_CODE.packages, lock: lockDigest(kind), platform };
     case "codex":
       return { agent: kind, version: CODEX.version, packages: CODEX.packages, platform };
     case "antigravity":

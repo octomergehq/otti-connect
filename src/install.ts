@@ -23,6 +23,7 @@ import {
   unsupportedReason,
   versionDir,
 } from "./agents/pinned";
+import { AGENT_LOCKS, type NpmAgent } from "./agents/locks";
 import { sleep } from "./http";
 import { tryLock } from "./lock";
 import type { AgentKind } from "./protocol";
@@ -34,8 +35,10 @@ import { CLAUDE_CODE, CODEX, NPM_REGISTRY, PINNED_AGENTS } from "./versions";
  * the agents folder, one folder per agent and version.
  *
  * - Claude Code (the Agent SDK with what Otti Connect loads with it) and
- *   Codex come from npm's public registry, `npm install --prefix <folder>`;
- *   the agents' optional packages hold their builds for each platform.
+ *   Codex come from npm's public registry, `npm ci --prefix <folder>` with
+ *   the lock this release brings (src/agents/locks.ts): npm installs the
+ *   packages it names, checks each against its SHA-512 and looks for nothing
+ *   newer. The agents' optional packages hold their builds for each platform.
  * - Antigravity's CLI is Google's release archive, checked against its
  *   pinned SHA-512 before it is unpacked, as Google's installer does.
  *
@@ -329,20 +332,21 @@ function npmEnvironment(): Record<string, string> {
   return env;
 }
 
-async function installFromNpm(kind: AgentKind, temp: string, target: Target, foreign: boolean, signal?: AbortSignal): Promise<void> {
+async function installFromNpm(kind: NpmAgent, temp: string, target: Target, foreign: boolean, signal?: AbortSignal): Promise<void> {
   const npm = locateNpm();
   if (!npm) throw new InstallError(`npm isn't on this computer, and Otti Connect installs ${AGENT_NAMES[kind]} with it. Install Node.js with npm, then start Otti Connect again.`);
   const packages: Record<string, string> = kind === "claude-code" ? CLAUDE_CODE.packages : CODEX.packages;
   const cache = join(temp, ".npm-cache");
+  const lock = AGENT_LOCKS[kind];
+  writeFileSync(join(temp, "package.json"), `${JSON.stringify({ name: lock.name, private: true, dependencies: packages }, null, 2)}\n`);
+  writeFileSync(join(temp, "package-lock.json"), `${JSON.stringify(lock, null, 2)}\n`);
   const args = [
     ...npm.args,
-    "install",
+    "ci",
     "--prefix", temp,
     "--registry", NPM_REGISTRY,
     // Its own cache, removed with the install's leftovers: the agents' builds don't stay twice on disk.
     "--cache", cache,
-    "--no-save",
-    "--no-package-lock",
     "--no-audit",
     "--no-fund",
     "--no-update-notifier",
@@ -352,7 +356,6 @@ async function installFromNpm(kind: AgentKind, temp: string, target: Target, for
     "--no-progress",
     // Another platform's builds: npm picks the agents' optional packages for it.
     ...(foreign ? [`--os=${target.os}`, `--cpu=${target.arch}`, ...(target.libc ? [`--libc=${target.libc}`] : [])] : []),
-    ...Object.entries(packages).map(([name, version]) => `${name}@${version}`),
   ];
   const result = await run(npm.file, args, { cwd: temp, env: npmEnvironment(), timeoutMs: NPM_TIMEOUT_MS, signal });
   removeTree(cache);
@@ -361,17 +364,17 @@ async function installFromNpm(kind: AgentKind, temp: string, target: Target, for
   // What npm installed is what this release pins, with the build for the platform.
   for (const [name, version] of Object.entries(packages)) {
     const found = packageVersion(temp, name);
-    if (found !== version) throw new InstallError(`npm installed ${name} ${found ?? "nowhere"} instead of ${version}.`);
+    if (found !== version) throw new InstallError(found ? `npm installed ${name} ${found} instead of ${version}.` : NPM_STOPPED);
   }
   if (kind === "claude-code") {
     const entry = sdkEntry(temp);
     const claudeCode = (readPackage(temp, "@anthropic-ai/claude-agent-sdk") as { claudeCodeVersion?: unknown } | null)?.claudeCodeVersion;
     if (claudeCode !== CLAUDE_CODE.version) throw new InstallError(`The Claude Agent SDK brings Claude Code ${String(claudeCode)}, not ${CLAUDE_CODE.version}.`);
     const build = entry ? sdkClaudeBuild(entry, target) : null;
-    if (!build) throw new InstallError(`npm didn't install the Claude Code build for ${targetLabel(target)}, one of the Agent SDK's optional packages (is npm set to leave optional packages out?).`);
+    if (!build) throw new InstallError(`npm didn't install the Claude Code build for ${targetLabel(target)}${BROKE_OFF}`);
     if (!foreign) await checkVersion(kind, build, [], temp);
   } else {
-    if (!codexBinary(temp, target)) throw new InstallError(`npm didn't install Codex's program for ${targetLabel(target)}, one of its optional packages (is npm set to leave optional packages out?).`);
+    if (!codexBinary(temp, target)) throw new InstallError(`npm didn't install Codex's program for ${targetLabel(target)}${BROKE_OFF}`);
     if (!foreign) await checkVersion(kind, process.execPath, [codexLauncher(temp)], temp);
   }
 }
@@ -389,16 +392,23 @@ function packageVersion(folder: string, name: string): string | undefined {
   return typeof version === "string" ? version : undefined;
 }
 
+/** npm leaves an optional package out, without a word, when its download fails: the agents' builds are optional packages. */
+const BROKE_OFF = ". Its download may have broken off.";
+/** npm before version 11 can end without a word about it, even with exit code 0, when it can't reach its registry. */
+const NPM_STOPPED = `npm stopped before it had installed everything, as it does when it can't reach ${NPM_REGISTRY}.`;
+
 /** npm's own words for a failure: its error code and the line that says what went wrong. */
 function npmFailure(output: string, code: number | null): string {
   const errors = output
     .split(/\r?\n/)
     .map((line) => line.trim())
-    .filter((line) => /^npm (ERR!|error)\b/.test(line))
-    .map((line) => line.replace(/^npm (ERR!|error)\s*/, ""))
-    .filter(Boolean);
+    .filter((line) => /^npm (?:ERR!|error\b)/.test(line))
+    .map((line) => line.replace(/^npm (?:ERR!|error)\s*/, ""))
+    .filter((line) => line && !/[\\/]_logs[\\/]\S+\.log$/.test(line));
   const errorCode = errors.map((line) => /^code (\S+)/.exec(line)?.[1]).find(Boolean);
+  if (errorCode === "EINTEGRITY") return "a package that npm downloaded doesn't match the SHA-512 Otti Connect pins for it, so nothing was installed.";
   const message = errors.filter((line) => !/^(code|errno|syscall|path|dest|A complete log|Log files were not written|You can rerun)\b/i.test(line)).slice(0, 2).join(" ");
+  if (!errorCode && (/^Exit handler never called/i.test(message) || (!message && /^npm (?:ERR!|error) A complete log of this run/im.test(output)))) return NPM_STOPPED;
   const what = `npm install failed${errorCode ? ` (${errorCode})` : code !== null ? ` (exit code ${code})` : ""}`;
   const tail = message || output.trim().split(/\r?\n/).slice(-2).join(" ");
   const text = `${what}${tail ? `: ${tail}` : ""}`.slice(0, 500).trimEnd();

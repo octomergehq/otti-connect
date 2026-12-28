@@ -6,6 +6,9 @@
  * its own. The agents a person installed themselves stay as they are; both
  * use the same sign-ins, which live in the person's home folder.
  *
+ * After changing a version of an agent from npm, make its lock again
+ * (`bun scripts/lock-agents.ts`): it names every package of the install.
+ *
  * This file has no imports, so Octomerge's server can read it as it is to
  * show the tested versions. Its keys are the agent kinds of protocol.ts.
  */
