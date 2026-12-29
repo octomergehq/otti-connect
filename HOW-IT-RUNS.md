@@ -19,6 +19,8 @@ signed in as you, and brings them into your Octomerge chats.
 - **The chat's files stay on the chat's worker.** Each agent works in an
   empty folder of its own with its own file and shell tools off, and uses
   Octomerge's tools instead, which run on the chat's worker.
+- **Each agent searches the web itself.** Its own web search stays on, on your
+  plan.
 
 ## Each agent
 

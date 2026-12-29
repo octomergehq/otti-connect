@@ -113,6 +113,10 @@ function callOutput(item: Record<string, any>) {
       return { text: Array.isArray(item.changes) ? item.changes.map((change: any) => `${change?.kind?.type ?? change?.kind ?? "change"} ${change?.path ?? ""}\n${change?.diff ?? ""}`).join("\n") : "", ...error };
     case "mcpToolCall":
       return { text: JSON.stringify(item.result ?? item.error ?? null), ...(item.error ? { isError: true } : {}) };
+    case "webSearch": {
+      const found: any[] = Array.isArray(item.results) ? item.results : [];
+      return { text: found.map((result) => [result?.title, result?.url].filter((part) => typeof part === "string" && part).join("\n")).filter(Boolean).join("\n\n"), details: { action: item.action, results: found }, ...error };
+    }
     default: {
       const { id: _id, type: _type, ...rest } = item;
       return { text: "", details: rest, ...error };
@@ -193,7 +197,7 @@ export const codexAgent: AgentFactory = async ({ start, emit, cwd }) => {
     sandbox: "read-only",
     ...(start.agent.model ? { model: start.agent.model } : {}),
     serviceTier,
-    developerInstructions: `${start.instructions}\n\nHow Octomerge's tools reach you here: they are among your functions.`,
+    developerInstructions: `${start.instructions}\n\nHow Octomerge's tools reach you here: they are among your functions. Your own web search works here too.`,
     ...(dynamic ? { serviceName: "Octomerge", dynamicTools: start.tools.map((tool) => ({ type: "function", name: tool.name, description: tool.description, inputSchema: tool.inputSchema })) } : {}),
   });
   const openThread = () => {
@@ -350,9 +354,9 @@ export const codexAgent: AgentFactory = async ({ start, emit, cwd }) => {
           if (text) emit({ type: "thinking", text: storableText(text) });
         } else if (OWN_CALLS.has(item.type)) {
           const id = String(item.id);
-          const call = open.get(id) ?? { name: String(item.type), input: boundedValue(callInput(item), OWN_CALL_INPUT_MAX) };
           open.delete(id);
-          emit({ type: "tool_completed", id, name: call.name, input: call.input, output: boundedValue(callOutput(item), OWN_CALL_OUTPUT_MAX) as { text: string } });
+          // What it was asked, as the finished item says it: a web search tells its words only then.
+          emit({ type: "tool_completed", id, name: String(item.type), input: boundedValue(callInput(item), OWN_CALL_INPUT_MAX), output: boundedValue(callOutput(item), OWN_CALL_OUTPUT_MAX) as { text: string } });
         }
         return;
       }

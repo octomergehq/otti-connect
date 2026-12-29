@@ -10,9 +10,9 @@ import { installedDir, sdkClaudeBuild, sdkEntry } from "./pinned";
 /**
  * Claude Code through the Claude Agent SDK: the SDK's `query()` with
  * streaming input, the client's tools as an in-process MCP server named
- * `octomerge`, and none of Claude Code's own tools: the conversation's files
- * are not on this machine. The SDK's messages have the shapes of Claude
- * Code's stream-json output.
+ * `octomerge`, and of Claude Code's own tools only its web search: the
+ * conversation's files are not on this machine. The SDK's messages have the
+ * shapes of Claude Code's stream-json output.
  *
  * The SDK, the MCP SDK and zod are Octomerge Connect's pinned install of Claude
  * Code in the agents folder (src/install.ts). The SDK brings the Claude Code
@@ -27,6 +27,8 @@ export const CLAUDE_REMOVED_ENV = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", 
 export const CLAUDE_ADDED_ENV = { DISABLE_AUTOUPDATER: "1" };
 const SDK = "@anthropic-ai/claude-agent-sdk";
 const MCP_PREFIX = "mcp__octomerge__";
+/** Claude Code's own tools that stay on. WebSearch runs at Anthropic; WebFetch would open pages from this computer, and so from its network. */
+const OWN_TOOLS = ["WebSearch"];
 
 type Loaded = { sdk: any; McpServer: any; types: any };
 
@@ -198,6 +200,7 @@ export const claudeAgent: AgentFactory = async ({ start, emit, cwd }) => {
 
   const notes = [
     "How Octomerge's tools reach you here: they are the tools of the MCP server `octomerge` (named mcp__octomerge__*; your tool search finds them).",
+    "Your own WebSearch works here too.",
   ];
   const claudePath = process.env.OTTI_CONNECT_CLAUDE;
   const query = sdk.query({
@@ -207,8 +210,8 @@ export const claudeAgent: AgentFactory = async ({ start, emit, cwd }) => {
       ...(start.agent.model ? { model: start.agent.model } : {}),
       ...(start.agent.effort ? { effort: start.agent.effort } : {}),
       ...(start.session ? { resume: start.session } : {}),
-      // The files are not on this machine: Claude Code's own tools are off.
-      tools: [],
+      // The files are not on this machine: Claude Code's own file and shell tools are off.
+      tools: OWN_TOOLS,
       mcpServers: { octomerge: { type: "sdk", name: "octomerge", instance: server } },
       allowedTools: ["mcp__octomerge"],
       permissionMode: "bypassPermissions",

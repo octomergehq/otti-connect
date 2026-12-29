@@ -72,7 +72,7 @@ there: a sign-in you just made shows within seconds.
   with Octomerge's tools: an in-process MCP server for Claude Code, dynamic
   tools for Codex, and an MCP server on the loopback interface for
   Antigravity. Each call goes back to Octomerge, which runs it on the chat's
-  worker and returns the result.
+  worker and returns the result. The agent's own web search stays on.
 - Messages you send while the agent works reach it mid-turn, images
   included; Stop ends the turn, and the agent's session carries on into the
   next one.

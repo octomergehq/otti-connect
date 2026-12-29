@@ -251,6 +251,7 @@ export const antigravityAgent: AgentFactory = async ({ start, emit, cwd }) => {
   const instructions = [
     start.instructions,
     "How Octomerge's tools reach you here: they are the tools of the MCP server `octomerge` (named mcp_octomerge_*). When mcp_octomerge_read, mcp_octomerge_grep, mcp_octomerge_find, mcp_octomerge_ls, mcp_octomerge_shell or mcp_octomerge_shell_poll returns a partial page, follow its continuation or nextOffset cursor to read the rest before editing or concluding. If Antigravity truncates a large MCP tool output or saves media into this conversation's .system_generated/steps/ directory, you may use read_file on that exact .system_generated/steps/ path; all other local file and terminal tools remain disabled.",
+    "Your own search_web works here too.",
     ...(left.length ? [`Antigravity's CLI takes only part of a large MCP server's tools, so these of Octomerge's tools are not offered to you here: ${left.join(", ")}.`] : []),
   ].join("\n\n");
   const sessionParams = () => ({ cwd, mcpServers: [mcpServer], _meta: { antigravity: { systemPrompt: { append: instructions } } } });
