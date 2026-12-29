@@ -14,9 +14,10 @@ The types are in [`src/protocol.ts`](src/protocol.ts), a file without imports.
 
 - One connector process serves one turn (Octomerge Connect: `otti-connect turn`).
 - The client writes to the connector's standard input and reads its standard
-  output: UTF-8 JSON, one object per line, each line at most 32 MiB. The
-  connector writes nothing else to its standard output; its log goes to
-  standard error.
+  output: UTF-8 JSON, one object per line, each line at most 32 MiB, with at
+  most 100,000 list items and fields and 1,000 levels of nested lists and
+  objects. A client may end the turn at a line with more. The connector writes
+  nothing else to its standard output; its log goes to standard error.
 - The streams are ordered and reliable. The client delivers each of its lines
   once; a client that reads the output again (after a reconnect, or as
   another process) can tell where it was by the events' `seq`, which counts
@@ -118,7 +119,7 @@ Every event has `seq`.
   message's `received`.
 - **Own tools.** The client shows the agent's own calls; it never runs them.
   The connector bounds their reported input to 6,000 and output to 12,000
-  characters.
+  characters: an object that is longer keeps its fields, each cut short.
 - **Refusals.** A safety check of the model's provider can stop a response,
   before it said anything or partway through it. When the agent goes no
   further, the round ends with `turn_end` `{stopReason: "refusal", refusal:

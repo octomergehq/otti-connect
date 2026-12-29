@@ -27,10 +27,21 @@ export function storableText(value: string): string {
   return value.replace(/\u0000/g, "").replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "\uFFFD");
 }
 
+/** How many levels of an object that is too long keep their fields. Each level writes all that is below it once more, so
+ * there are few; below them an object is cut as one text. */
+const FIELD_LEVELS = 4;
+/** How much longer than its limit an object of many fields may become, since each field keeps at least 200 characters. */
+const FIELDS_ROOM = 4;
+
 /** A value made storable and bounded: what an own tool call's input and output are reported as. */
 export function boundedValue(value: unknown, maxChars: number): unknown {
+  return shortened(value, maxChars, FIELD_LEVELS, { left: maxChars * FIELDS_ROOM });
+}
+
+function shortened(value: unknown, maxChars: number, levels: number, room: { left: number }): unknown {
   if (typeof value === "string") {
     const text = storableText(value);
+    room.left -= Math.min(text.length, maxChars);
     return text.length > maxChars ? `${text.slice(0, maxChars)}\n… (${text.length - maxChars} more characters)` : text;
   }
   let json: string;
@@ -39,13 +50,27 @@ export function boundedValue(value: unknown, maxChars: number): unknown {
   } catch {
     return null;
   }
-  if (json.length <= maxChars) return JSON.parse(storableText(json));
-  // Too long whole: keep its fields, each cut short.
-  if (value && typeof value === "object" && !Array.isArray(value)) {
+  if (json.length <= maxChars) {
+    room.left -= json.length;
+    return JSON.parse(storableText(json));
+  }
+  // Too long whole: keep its fields, each cut short, as many as there is room for.
+  if (levels > 0 && value && typeof value === "object" && !Array.isArray(value)) {
     const entries = Object.entries(value as Record<string, unknown>);
     const share = Math.max(200, Math.floor(maxChars / Math.max(1, entries.length)));
-    return Object.fromEntries(entries.map(([key, entry]) => [key, boundedValue(entry, share)]));
+    const kept: Array<[string, unknown]> = [];
+    for (const [key, entry] of entries) {
+      room.left -= key.length;
+      if (room.left <= 0) {
+        const more = entries.length - kept.length;
+        kept.push(["…", `${more} more field${more === 1 ? "" : "s"}`]);
+        break;
+      }
+      kept.push([key, shortened(entry, share, levels - 1, room)]);
+    }
+    return Object.fromEntries(kept);
   }
+  room.left -= maxChars;
   return `${storableText(json).slice(0, maxChars)}… (cut)`;
 }
 
