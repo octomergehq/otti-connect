@@ -156,7 +156,7 @@ export function takeLock(dir: string): () => void {
   try {
     makePrivateFolder(dir);
   } catch (error) {
-    throw new ConfigError(`Octomerge Connect can't create ${dir}: ${(error as Error).message}`);
+    throw new ConfigError(`Octomerge Connect can't create ${dir}: ${(error as Error).message}. Name another folder with --config-dir.`);
   }
   const lock = tryLock(join(dir, LOCK_FILE));
   if ("holder" in lock)

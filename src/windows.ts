@@ -1,7 +1,7 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, renameSync, rmSync } from "node:fs";
-import { homedir, userInfo } from "node:os";
+import { mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join, relative } from "node:path";
 import { sleep } from "./http";
 import type { SystemHold } from "./keep-awake";
@@ -373,11 +373,33 @@ function inHome(path: string): boolean {
   return !isAbsolute(fromHome) && !fromHome.startsWith("..");
 }
 
-/** Gives a file, or a folder and what will be made in it, an access list with the person, the system and administrators. */
+/**
+ * Gives a new and empty file, or a folder and what will be made in it, an access list with the person, the system and
+ * administrators alone, and throws where it didn't get that. Windows reports success as well on a drive that keeps no such
+ * lists, or lists of accounts of its own, so the list it saves afterwards decides: SDDL, the same in every language.
+ */
 function onlyForThePerson(path: string, rights: string): void {
-  const person = `${process.env.USERDOMAIN ? `${process.env.USERDOMAIN}\\` : ""}${userInfo().username}`;
-  const result = spawnSync(systemProgram("icacls.exe"), [path, "/inheritance:r", "/grant:r", ...[person, "*S-1-5-18", "*S-1-5-32-544"].map((who) => `${who}:${rights}`)], { stdio: "ignore", windowsHide: true });
-  if (result.status !== 0) throw new Error(`Windows didn't make ${path} one that only you can open`);
+  const run = (program: string, ...args: string[]) => {
+    const { status, stdout } = spawnSync(systemProgram(program), args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
+    if (status !== 0) throw new Error(`Windows didn't make ${path} one that only you can open`);
+    return stdout;
+  };
+  const person = /"(S-1-[\d-]+)"/.exec(run("whoami.exe", "/user", "/fo", "csv", "/nh"))?.[1] ?? "";
+  // In a folder that passes nothing on, a new file has entries of its own, one for this sign-in to Windows among them.
+  run("icacls.exe", path, "/reset");
+  run("icacls.exe", path, "/inheritance:r", "/grant:r", ...[person, "S-1-5-18", "S-1-5-32-544"].map((who) => `*${who}:${rights}`));
+  const saved = join(tmpdir(), `otti-connect-${randomBytes(8).toString("hex")}`);
+  try {
+    run("icacls.exe", path, "/save", saved, "/q");
+    const list = /^D:[A-Z]*((?:\([^()]*\))+)(?:S:.*)?$/m.exec(readFileSync(saved, "utf16le"))?.[1];
+    if (!list) throw new Error("its drive keeps no access rights, as with FAT or exFAT, so every account of this computer could open it");
+    // The account ends an entry. SY and BA are the system and administrators, LA is the computer's own Administrator.
+    const ours = [person, "SY", "BA", ...(person.endsWith("-500") ? ["LA"] : [])];
+    if ([...list.matchAll(/([^;()]*)\)/g)].some(([, who]) => !ours.includes(who!)))
+      throw new Error("its drive keeps files under accounts of its own, as a network drive does, so nobody can tell who else could open it");
+  } finally {
+    rmSync(saved, { force: true });
+  }
 }
 
 /**

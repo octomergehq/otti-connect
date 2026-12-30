@@ -144,11 +144,16 @@ export function writeConnectConfig(dir: string, config: ConnectConfig): void {
 export function assertConfigWritable(dir: string): void {
   try {
     makePrivateFolder(dir);
-    const probe = join(dir, `.${CONFIG_FILE}.${process.pid}.${randomBytes(4).toString("hex")}.probe`);
-    closeSync(openSync(probe, "wx", 0o600));
-    unlinkSync(probe);
+    const place = privatePlace(dir);
+    try {
+      const probe = join(place.folder, `.${CONFIG_FILE}.${process.pid}.${randomBytes(4).toString("hex")}.probe`);
+      closeSync(openSync(probe, "wx", 0o600));
+      unlinkSync(probe);
+    } finally {
+      place.done();
+    }
   } catch (error) {
-    throw new ConfigError(`Octomerge Connect can't save a sign-in in ${dir}: ${(error as Error).message}. Use --config-dir to name a folder it can write.`);
+    throw new ConfigError(`Octomerge Connect can't save a sign-in in ${dir}: ${(error as Error).message}. Name another folder with --config-dir.`);
   }
 }
 

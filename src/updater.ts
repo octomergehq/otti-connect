@@ -16,6 +16,7 @@ import {
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { gunzipSync } from "node:zlib";
+import { ConfigError } from "./config";
 import type { ConnectorUpdateRelease } from "./host-api";
 import { CONNECTOR } from "./util";
 import { makePrivateFolder, renameFile, renameFolder, STOP_SIGNALS, WINDOWS } from "./windows";
@@ -151,7 +152,11 @@ export function releaseKey(version: string, integrity: string): string {
 }
 
 function ensurePrivateDir(dir: string): void {
-  makePrivateFolder(dir);
+  try {
+    makePrivateFolder(dir);
+  } catch (error) {
+    throw new ConfigError(`Octomerge Connect can't create ${dir}: ${(error as Error).message}. Name another folder with --config-dir.`);
+  }
   try {
     chmodSync(dir, 0o700);
   } catch {
