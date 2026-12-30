@@ -656,7 +656,7 @@ async function checkVersion(kind: AgentKind, file: string, args: string[], temp:
   mkdirSync(home, { recursive: true });
   const env: Record<string, string> = {};
   for (const [name, value] of Object.entries(process.env)) if (value !== undefined) env[name] = value;
-  Object.assign(env, { HOME: home, CODEX_HOME: join(home, ".codex"), DISABLE_AUTOUPDATER: "1", AGY_CLI_DISABLE_AUTO_UPDATE: "1" });
+  Object.assign(env, { HOME: home, CODEX_HOME: join(home, ".codex"), DISABLE_AUTOUPDATER: "1", AGY_CLI_DISABLE_AUTO_UPDATE: "true" });
   try {
     const result = await run(file, [...args, "--version"], { cwd: temp, env, timeoutMs: CHECK_TIMEOUT_MS });
     const version = versionOf(kind);

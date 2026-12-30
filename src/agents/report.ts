@@ -8,7 +8,7 @@ import { AGENT_LABELS } from "./agent";
 import { AGY_ADDED_ENV, AGY_REMOVED_ENV, locateAgy } from "./antigravity";
 import { CLAUDE_ADDED_ENV, CLAUDE_REMOVED_ENV, claudeExecutable, locateSdk } from "./claude";
 import { CODEX_REMOVED_ENV, codexModelOptions, locateCodex } from "./codex";
-import { AGENT_NAMES, agentCommand, agentsDir, overrideOf, type Program, targetLabel, currentTarget, unsupportedReason } from "./pinned";
+import { AGENT_NAMES, agentCommand, agentsDir, installedDir, overrideOf, type Program, targetLabel, currentTarget, unsupportedReason, versionDir } from "./pinned";
 import { agentsToInstall, leftOutText } from "./used";
 
 /**
@@ -157,13 +157,16 @@ function notInstalled(kind: AgentKind, context: ReportContext): AgentReport {
   const failure = context.failures?.get(kind);
   const running = context.installing?.has(kind) ?? false;
   const leftOut = !unsupported && !variable && !failure && !agentsToInstall(agentsDir()).includes(kind);
-  // What the person can have installed: an agent left out, and one whose install failed.
-  const download = !unsupported && !variable && (leftOut || failure || running) ? { download: { megabytes: pin.downloadMB, ...(running ? { running } : failure ? { failed: true } : {}) } } : {};
+  // Its program isn't the one installed any more: Octomerge Connect installs it again by itself.
+  const changed = kind === "antigravity" && !unsupported && !variable && !failure && installedDir(kind) !== null;
+  // What the person can have installed: an agent left out, one that changed, and one whose install failed.
+  const download = !unsupported && !variable && (leftOut || changed || failure || running) ? { download: { megabytes: pin.downloadMB, ...(running ? { running } : failure ? { failed: true } : {}) } } : {};
   if (running) return { kind, installed: false, ...download };
   const detail =
     unsupported ??
     failure ??
     (leftOut ? `${AGENT_NAMES[kind]} ${pin.version}: ${leftOutText(kind)}` : undefined) ??
+    (changed ? `The program in ${versionDir(kind)} isn't ${AGENT_NAMES[kind]} ${pin.version} any more: Octomerge Connect installs it again.` : undefined) ??
     (variable === "OTTI_CONNECT_HOME"
       ? `OTTI_CONNECT_HOME names ${process.env.OTTI_CONNECT_HOME}, which doesn't hold the Claude Agent SDK with @modelcontextprotocol/sdk and zod beside it.`
       : variable === "OTTI_CONNECT_CLAUDE"

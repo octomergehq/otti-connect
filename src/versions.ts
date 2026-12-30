@@ -70,6 +70,10 @@ export const CODEX = {
  * 1.5.16. The manifests had moved on to 1.5.18 when the macOS archives were
  * pinned, so theirs were computed from Google's bucket (each download's MD5
  * matching the bucket's own) on 26 November 2026.
+ *
+ * The version stays below 1.5.25. Octomerge Connect turns agy's own file and
+ * terminal tools off with a hook, and from 1.5.25 on agy lets a call through
+ * when its hook fails, which it denies before (src/agents/antigravity.ts).
  */
 export const ANTIGRAVITY = {
   version: "1.5.16",

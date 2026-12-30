@@ -1,4 +1,4 @@
-import { accessSync, constants, existsSync, readdirSync, readFileSync } from "node:fs";
+import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
@@ -218,6 +218,17 @@ export function codexBinary(folder: string, target: Target = currentTarget()): s
   return null;
 }
 
+/** A program in an install is still the one that was installed, by its size in the manifest: agy replaces itself with
+ * another version when it is run without the variable that keeps it from that, as by a person in a terminal. */
+function asInstalled(folder: string, program: string): boolean {
+  try {
+    const { files } = JSON.parse(readFileSync(join(folder, MANIFEST_FILE), "utf8")) as { files?: Record<string, unknown> };
+    return files?.[program] === statSync(join(folder, program)).size;
+  } catch {
+    return false;
+  }
+}
+
 /** Octomerge Connect's own copy of each agent's program, when it is installed for the platform: what turns run, and what a person runs to sign in. */
 export function pinnedProgram(kind: AgentKind, dir = agentsDir(), target: Target = currentTarget()): Program | null {
   const folder = installedDir(kind, dir, target);
@@ -235,7 +246,7 @@ export function pinnedProgram(kind: AgentKind, dir = agentsDir(), target: Target
     }
     case "antigravity": {
       const agy = join(folder, "agy");
-      return existsSync(agy) ? { file: agy, args: [], path: agy } : null;
+      return asInstalled(folder, "agy") ? { file: agy, args: [], path: agy } : null;
     }
   }
 }

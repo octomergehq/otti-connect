@@ -1,6 +1,6 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
-import { AGENT_KINDS } from "./agents/pinned";
+import { AGENT_KINDS, installedBefore } from "./agents/pinned";
 import { describeAgents, detectAgents } from "./agents/report";
 import { usedHere } from "./agents/used";
 import { configPath, writeConnectConfig } from "./config";
@@ -990,6 +990,8 @@ export class AgentHost {
         if (this.stopping) return;
         const changed = JSON.stringify(agents) !== JSON.stringify(this.agents);
         this.agents = agents;
+        // One that changed on disk is installed again at once.
+        this.installNewlyUsed();
         this.checksDone++;
         this.checkAnswered = answers;
         if (changed) this.log(["The agents changed:", ...describeAgents(agents).map((line) => `  ${line}`)].join("\n"));
@@ -1005,9 +1007,9 @@ export class AgentHost {
     return detectAgents({ failures: this.failures, installing: this.installing, previous: this.agents });
   }
 
-  /** The person began to use an agent here that wasn't installed: they get it without asking. */
+  /** The person began to use an agent here that wasn't installed, or the installed one changed: they get it without asking. */
   private installNewlyUsed(): void {
-    for (const { kind, download } of this.agents) if (download && !this.failures.has(kind) && usedHere(kind)) this.installAgent(kind);
+    for (const { kind, download } of this.agents) if (download && !this.failures.has(kind) && (usedHere(kind) || installedBefore(kind))) this.installAgent(kind);
   }
 
   /** Installs an agent beside the turns, if it isn't there or on its way: `install_agent`, or one newly used here. The

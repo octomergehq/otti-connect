@@ -9,6 +9,7 @@ import { OWN_CALL_INPUT_MAX, OWN_CALL_OUTPUT_MAX, type ImageData, type ToolResul
 import { agentEnvironment, boundedValue, locateExecutable, storableText, textWithImageNote } from "../util";
 import { type AgentFactory, endedTurn, mcpContent, UNANSWERED } from "./agent";
 import { antigravityTools } from "./gemini-schema";
+import type { ANTIGRAVITY } from "../versions";
 import { agentCommand, pinnedProgram, type Program } from "./pinned";
 
 /**
@@ -25,8 +26,12 @@ import { agentCommand, pinnedProgram, type Program } from "./pinned";
 
 /** Variables that would replace the person's own Google sign-in. */
 export const AGY_REMOVED_ENV = ["GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GEMINI_BASE_URL", "AGY_ADC_AUTH"];
-/** Octomerge Connect's copy of agy stays at the version Octomerge tested: agy otherwise updates itself in the background. */
-export const AGY_ADDED_ENV = { AGY_CLI_DISABLE_AUTO_UPDATE: "1" };
+/** Octomerge Connect's copy of agy stays at the version Octomerge tested: agy otherwise replaces itself with the newest one
+ * in the background, as when it lists its models. agy 1.5.16 takes only `true` for that, not `1`. */
+export const AGY_ADDED_ENV = { AGY_CLI_DISABLE_AUTO_UPDATE: "true" };
+/** The version whose hooks were tried (`denyOwnTools`). A new pin fails the typecheck here until they were tried with it too:
+ * the hook as it is, missing, broken and too slow, each with a call that runs a command and one that writes a file. */
+export const HOOKS_TRIED_WITH: typeof ANTIGRAVITY.version = "1.5.16";
 /** agy's own file and terminal tools (1.5.16), denied by the workspace's hook. */
 const OWN_FILE_TOOLS = "^(run_command|read_file|edit_file|write_file|manage_task|run_workflow|view_file|write_to_file|replace_file_content|multi_replace_file_content|list_dir|find_by_name|grep_search)$";
 
@@ -99,8 +104,14 @@ function shellQuote(value: string): string {
  * both): an absolute path without `..`, whose real path (symbolic links
  * resolved, in the file system's own case) is a regular file strictly inside
  * the real path of that folder. Anything else, a malformed input included, is
- * denied; and agy denies the call too when the hook itself fails (exits with an
- * error, prints something else, or times out), checked with agy 1.5.16.
+ * denied.
+ *
+ * So is a call whose hook fails. The shell that runs the hook allows only what
+ * the script allows, whatever becomes of the script: an upgrade of Node.js may
+ * take the one this runs on from disk during a turn. And agy itself denies the
+ * call when a hook exits with an error, prints something else or runs out of
+ * time, up to 1.5.24: Octomerge Connect stays below 1.5.25 for that
+ * (HOOKS_TRIED_WITH).
  */
 export function denyOwnTools(cwd: string): void {
   const reason = "On this machine your own file and terminal tools are turned off: the files and commands of this conversation are on its worker. Use the tools of the MCP server octomerge instead (mcp_octomerge_shell, mcp_octomerge_read, mcp_octomerge_write, mcp_octomerge_edit, mcp_octomerge_grep, mcp_octomerge_find, mcp_octomerge_ls). Local read_file is allowed only for Antigravity's own .system_generated/steps/ spill files of this conversation.";
@@ -149,12 +160,21 @@ export function denyOwnTools(cwd: string): void {
     'process.stdout.write(`${allowed ? \'{"decision":"allow"}\' : DENY}\\n`);',
     "",
   ].join("\n"));
-  const command = `${shellQuote(process.execPath)} ${shellQuote(hookScript)}`;
+  const allow = '{"decision":"allow"}';
+  const command = `answer=$(${shellQuote(process.execPath)} ${shellQuote(hookScript)}) && [ "$answer" = ${shellQuote(allow)} ] && echo ${shellQuote(allow)} || printf '%s\\n' ${shellQuote(deny)}`;
   writeFileSync(join(agentsDir, "hooks.json"), `${JSON.stringify({
     "octomerge-own-tools-off": {
       PreToolUse: [{ matcher: OWN_FILE_TOOLS, hooks: [{ type: "command", command, timeout: 10 }] }],
     },
   }, null, 2)}\n`);
+}
+
+/** agy's environment in a turn, without what the hook's shell would take from it: a function that the person's shell exports
+ * could answer in place of the shell's own `printf`, and options could keep it from answering at all. */
+function turnEnvironment(): Record<string, string> {
+  const shells = ["ENV", "BASH_ENV", "SHELLOPTS", "BASHOPTS"];
+  // Bash hands a function on as a variable whose value starts with `() {`.
+  return Object.fromEntries(Object.entries(agentEnvironment(AGY_REMOVED_ENV, AGY_ADDED_ENV)).filter(([name, value]) => !shells.includes(name) && !value.startsWith("() {")));
 }
 
 export const antigravityAgent: AgentFactory = async ({ start, emit, cwd }) => {
@@ -218,7 +238,7 @@ export const antigravityAgent: AgentFactory = async ({ start, emit, cwd }) => {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const mcpServer = { type: "http", name: "octomerge", url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`, headers: [{ name: "Authorization", value: `Bearer ${token}` }] };
 
-  const child = spawn(agy.file, [...agy.args, "acp", "--dangerously-skip-permissions", "--disable-telemetry"], { cwd, env: agentEnvironment(AGY_REMOVED_ENV, AGY_ADDED_ENV), stdio: ["pipe", "pipe", "inherit"] });
+  const child = spawn(agy.file, [...agy.args, "acp", "--dangerously-skip-permissions", "--disable-telemetry"], { cwd, env: turnEnvironment(), stdio: ["pipe", "pipe", "inherit"] });
   child.stdin.on("error", () => {});
   const send = (message: unknown) => {
     if (!child.stdin.destroyed && child.stdin.writable) child.stdin.write(`${JSON.stringify(message)}\n`);
