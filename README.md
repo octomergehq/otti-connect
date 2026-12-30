@@ -16,12 +16,18 @@ anyone can build another, for these agents or any other
 
 ## Run it
 
-You need [Node.js](https://nodejs.org) 18 or later, with npm, on macOS or
-Linux. On Windows, run it in WSL (the Windows Subsystem for Linux), where it
-works as on Linux.
+You need [Node.js](https://nodejs.org) 18 or later, with npm, on macOS, Linux
+or Windows 11.
 
 ```sh
 npx --registry https://npm.octomerge.dev @octomerge/otti-connect@latest
+```
+
+On Windows, in PowerShell or the Command Prompt, type `npx.cmd` instead of
+`npx`:
+
+```powershell
+npx.cmd --registry https://npm.octomerge.dev @octomerge/otti-connect@latest
 ```
 
 That is the whole setup:
@@ -30,11 +36,11 @@ That is the whole setup:
    and you approve the code in your browser, where you're signed in to
    Octomerge. The computer is then one of your **agent hosts**, under
    Settings → Your agents. The sign-in is saved in
-   `~/.otti-connect/connect.json`, readable only by you, and Octomerge Connect never
-   prints it.
+   `~/.otti-connect/connect.json` (`~` is your home folder, on Windows too),
+   readable only by you, and Octomerge Connect never prints it.
 2. **Meanwhile, the first time, it installs the agents you use** on that
    computer, at the versions Octomerge tests with it
-   ([The agents](#the-agents)): 100 to 190 MB to download for each. Later
+   ([The agents](#the-agents)): 100 to 240 MB to download for each. Later
    starts use them.
 3. **It runs.** It asks each agent's own status command whether it is signed
    in, tells Octomerge, and waits for turns: your chats run their agent here
@@ -87,7 +93,7 @@ it:
 | --- | --- | --- | --- | --- | --- |
 | Claude Code | 2.1.354 | the Claude Agent SDK 0.3.354, which brings it, from npm | the Agent SDK's `query()`, streaming input | an in-process MCP server, `octomerge` | 190 MB, 450 MB |
 | Codex | 0.177.3 | `@openai/codex` from npm | `codex app-server` (JSON-RPC 2.0) | dynamic tools | 180 MB, 450 MB |
-| Antigravity's CLI | 1.5.16 | Google's release archive, checked against its SHA-512 | `agy acp` (Agent Client Protocol) | an MCP server on the loopback interface | 100 MB, 280 MB |
+| Antigravity's CLI | 1.5.16 | Google's release, checked against its SHA-512 | `agy acp` (Agent Client Protocol) | an MCP server on the loopback interface | 100 MB, 280 MB (Windows: 240 MB, 240 MB) |
 
 - **Only the ones you use.** Octomerge Connect installs an agent that is used on
   the computer: its own folder is in your home folder (`~/.claude`, `~/.codex`,
@@ -116,7 +122,8 @@ it:
   In Docker, self-updates are off (`OTTI_CONNECT_NO_AUTO_UPDATE=1`): pull the
   newer image instead. The agents don't update themselves inside
   `~/.otti-connect/agents/`: Octomerge Connect turns their own updates off for its
-  copies, and puts back a copy that changed anyway at its next start.
+  copies, and puts back a copy that changed anyway at its next start
+  (Antigravity's within minutes).
 - **Your own installs stay as they are.** Octomerge Connect never runs, changes or
   updates the `claude`, `codex` or `agy` you installed yourself. Both use the
   same sign-ins, which live in your home folder, not in the program.
@@ -147,7 +154,9 @@ prints the exact command, such as:
 ```
 
 (Claude Code's program sits in the Agent SDK's package for your platform:
-`darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`.)
+`darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`, `win32-x64`,
+`win32-arm64`. On Windows the programs end in `.exe`, and `otti-connect
+status` prints each command as PowerShell takes it.)
 
 Octomerge Connect has no sign-in command of its own for any agent, and nothing
 relays a sign-in code: you run each agent's own sign-in yourself.
@@ -193,8 +202,8 @@ Settings → Your agents, or with `--no-keep-awake`. It is one setting of the
 computer, saved in `~/.local/share/otti-computer/settings.json`: Octomerge's
 other programs there follow it too.
 
-It works on macOS, in WSL, where it keeps Windows awake, and on a Linux desktop
-with GNOME, KDE Plasma, Xfce, Cinnamon, MATE or Budgie. A server or a container
+It works on macOS, on Windows, in WSL, where it keeps Windows awake, and on a
+Linux desktop with GNOME, KDE Plasma, Xfce, Cinnamon, MATE or Budgie. A server or a container
 doesn't go to sleep by itself: there it does nothing.
 
 ## Commands
@@ -227,8 +236,8 @@ cached.)
 `install` also takes `--platform <os/arch>` (such as `linux/arm64`), which
 installs the agents for another platform without running them, and
 `--bin-dir <dir>`, which puts links to the agents' own programs (`claude`,
-`codex`, `agy`) into a folder; the [container image](container/README.md) is
-built with both.
+`codex`, `agy`) into a folder (not on Windows); the
+[container image](container/README.md) is built with both.
 
 One Octomerge Connect runs per sign-in: a second one with the same `--config-dir`
 refuses to start. To connect the computer to another Octomerge, run
@@ -253,7 +262,7 @@ agent inside it, once; the sign-ins stay in its volume.
   managers include it).
 - **Behind a proxy.** npm's own settings (`~/.npmrc`: `proxy`,
   `https-proxy`, `cafile`) apply to the agents' installs from npm. Octomerge
-  Connect's own requests, to Octomerge and for Antigravity's archive, use
+  Connect's own requests, to Octomerge and for Antigravity's release, use
   `HTTPS_PROXY` when `NODE_USE_ENV_PROXY=1` is set (Node.js 22.21, or 24
   and later).
 - **Disk space.** The three agents take about 1.2 GB. During an update, the
@@ -273,7 +282,14 @@ agent inside it, once; the sign-ins stay in its volume.
   Octomerge; removing `~/.otti-connect` removes the sign-in and the agents,
   and the next start installs them again. The agents' own sign-ins (in
   `~/.claude`, `~/.codex`, `~/.gemini`) stay.
-- **Windows.** Octomerge Connect doesn't run on Windows yet: run it in WSL.
+- **PowerShell says that running scripts is disabled.** That is Windows' own
+  setting for `npx.ps1`: type `npx.cmd` instead of `npx`.
+- **"Octomerge Connect can't run agents on this computer", on Windows.** It uses
+  Windows PowerShell to end an agent with everything the agent started, and
+  runs no agents where an administrator doesn't allow that.
+- **Windows and WSL on one computer.** Octomerge Connect can run in each. They
+  are two agent hosts, each with its own agents and sign-ins, and the second
+  one's name gets `-windows` or `-linux` when the first has the name already.
 - **Still stuck?** Ask in Octomerge's
   [community on Discord](https://octomerge.dev/discord).
 
@@ -310,7 +326,7 @@ start, feed and stop turns (and ask for a check of the agents now), and
 | --- | --- |
 | `PROTOCOL.md`, `src/protocol.ts` | The Octomerge connector protocol, version 1 |
 | `src/host-api.ts` | The agent host API's types, version 1 |
-| `src/versions.ts` | The agents' pinned versions, and Antigravity's archives with their SHA-512 (a file without imports) |
+| `src/versions.ts` | The agents' pinned versions, and Antigravity's releases with their SHA-512 (a file without imports) |
 | `HOW-IT-RUNS.md` | How Octomerge Connect runs each agent: unmodified, on your own sign-in |
 | `src/main.ts` | The commands: `start`, `status`, `install`, `logout`, `turn`, `--version` |
 | `src/install.ts` | The installer: the pinned agents into the agents folder |
@@ -319,6 +335,7 @@ start, feed and stop turns (and ask for a check of the agents now), and
 | `src/updater.ts` | Automatic updates: thin launcher, SHA-512 tarball verification, private release store and idle restart |
 | `src/signin.ts`, `src/config.ts`, `src/lock.ts` | The device sign-in and logout; `connect.json`; one process per sign-in, one installer at a time |
 | `src/http.ts` | JSON over HTTPS to Octomerge |
+| `src/windows.ts` | What Windows needs beside Node.js: a job object per turn, which ends the turn with everything it started, and keeping the computer awake, through Windows PowerShell; folders only the person can open |
 | `src/turn.ts` | One turn: reads the client's lines, starts the agent, writes the events |
 | `src/agents/pinned.ts` | Where the installed agents and their programs are |
 | `src/agents/report.ts` | What Octomerge Connect reports about each agent: installed, version, signed in |

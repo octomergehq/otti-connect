@@ -208,8 +208,11 @@ agents).
 
 - `label` names the computer, as Octomerge's worker labels do: 1 to 63
   letters, digits, dots, hyphens and underscores, starting with a letter or
-  digit. The answer's `label` is the one to use from then on.
-- `platform` (`darwin arm64`, `linux x64`, …), `connector` (`{name, version,
+  digit. The answer's `label` is the one to use from then on: where a computer
+  with another system has the name already, as Windows and the Linux in it
+  do, the new one gets its system's name after it (`-windows`, `-linux`,
+  `-mac`).
+- `platform` (`darwin arm64`, `linux x64`, `win32 x64`, …), `connector` (`{name, version,
   protocol, contentDigest?, commands?}`: `contentDigest` is the digest of the
   release it was built from, as in `hello`; `commands` names the optional
   commands it takes, `check_agents`, `install_agent` and `keep_awake`, and the
@@ -269,6 +272,7 @@ commands come in order (a turn's `start` before its inputs):
   comes again.
 - `cancel {runId}`: close the turn's input, then end its process (its process
   group) with SIGTERM 10 s later and SIGKILL 20 s later if it hasn't exited.
+  Windows has neither: there it ends after 10 s, with everything it started.
   The server sends it again until the turn is reported `stopping`.
 - `check_agents {id}`, only to a connector whose `connector.commands` list
   it: check the agents again now, with their own status commands, as at the
@@ -332,11 +336,14 @@ holds.
   as it comes, one request at a time per turn, gathering small writes (Octomerge
   Connect waits 100 ms), and keeps every byte until the server confirmed it
   holds it, in a poll's `outputBytes` or an `output`'s answer.
-- `exit` `{code, signal, stderrTail}` goes with the last chunk, once the
+- `exit` `{code, signal, stderrTail, stopped?}` goes with the last chunk, once the
   process exited and its output ended: an empty `data` when nothing is left.
   `stderrTail` is the end of its standard error (Octomerge Connect sends 4,000
   characters). Every `start` a connector accepts ends with an exit: a process
-  that couldn't start has `code: null` and the reason in `stderrTail`.
+  that couldn't start has `code: null` and the reason in `stderrTail`. One that
+  the connector ended has the `signal` (on Windows, which has none, the one it
+  stands for). `stopped` is true when the connector itself was stopped while
+  the turn ran, and ended it: the chat says so.
 - Uploads are idempotent. A chunk that starts below the bytes the server
   holds adds only the rest, and an exit sent again is answered like the
   first. So after a request without an answer, or a reconnect, the connector
@@ -354,7 +361,7 @@ Errors are JSON `{error, code}`, and `error` is written for the person.
 | 403 | The sign-in doesn't allow an agent host | Signs in again; a new sign-in that gets it too is an error |
 | 404 `agent_host_not_found` | The server doesn't have this agent host | Registers again |
 | 404 `turn_not_found`, `turn_lost` | The server doesn't have the turn, or gave it up | Stops the turn and forgets it |
-| 409 `label_taken` | Another connected computer of the account has the label (one that has been away, or whose sign-in was revoked, hands it over) | Asks the person for another label |
+| 409 `label_taken` | Another connected computer of the account with the same system has the label (one that has been away, or whose sign-in was revoked, hands it over) | Asks the person for another label |
 | 409 `output_gap` | The chunk starts after the bytes the server holds (`outputBytes`) | Sends from there |
 | 409 `host_api_unsupported` | The server speaks another version (`hostApi`) | Says to update the connector |
 | 408, 429, 5xx, no answer | The server is busy or out of reach | Tries again after 1 s, doubling up to 30 s, while its turns go on |

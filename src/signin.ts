@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { HOST_API_CLIENT, HOST_API_PATHS } from "./host-api";
 import { answerError, type JsonAnswer, requestJson, sleep } from "./http";
+import { systemProgram } from "./windows";
 
 /**
  * Octomerge's device sign-in, as the client `otti-connect` (host-api.ts): it
@@ -60,10 +61,12 @@ export function renderPrompt(start: Pick<DeviceStart, "verificationUri" | "verif
 
 /** Opens an address in the person's browser, when there is one; nothing happens when there isn't (a server, a container). */
 function openInBrowser(url: string): void {
+  if (!/^https?:\/\//i.test(url)) return;
+  // Windows' `start` would read an address by cmd's rules, in which `&` begins another command.
   const [command, args] =
-    process.platform === "darwin" ? ["open", [url]] : process.platform === "win32" ? ["cmd", ["/c", "start", "", url]] : ["xdg-open", [url]];
+    process.platform === "darwin" ? ["open", [url]] : process.platform === "win32" ? [systemProgram("rundll32.exe"), ["url.dll,FileProtocolHandler", url]] : ["xdg-open", [url]];
   try {
-    const child = spawn(command, args as string[], { stdio: "ignore", detached: true });
+    const child = spawn(command, args as string[], { stdio: "ignore", detached: true, windowsHide: true });
     child.on("error", () => {});
     child.unref();
   } catch {

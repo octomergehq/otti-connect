@@ -3,8 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import type { AgentKind } from "../protocol";
 import { locateExecutable } from "../util";
-import { PINNED_AGENTS } from "../versions";
-import { AGENT_KINDS, COMMAND_NAMES, installedBefore } from "./pinned";
+import { AGENT_KINDS, COMMAND_NAMES, installedBefore, installSize } from "./pinned";
 
 /**
  * Which agents the person uses on this computer: those are the ones Octomerge
@@ -29,7 +28,7 @@ export function usedHere(kind: AgentKind): boolean {
 
 /** Why an agent isn't installed that wasn't found here, and what installs it. */
 export const leftOutText = (kind: AgentKind): string =>
-  `not found on this computer, so it isn't installed. \`otti-connect install ${kind}\` installs it (a ${PINNED_AGENTS[kind].downloadMB} MB download).`;
+  `not found on this computer, so it isn't installed. \`otti-connect install ${kind}\` installs it (a ${installSize(kind).downloadMB} MB download).`;
 
 /** The agents a start installs: those used here, and those Octomerge Connect installed before, in any version. While
  * there is none of either, all of them: the person may want to sign in to any. */

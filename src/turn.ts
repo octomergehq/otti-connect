@@ -1,6 +1,6 @@
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { AGENT_LABELS, type AgentFactory, type AgentTurn } from "./agents/agent";
 import { antigravityAgent } from "./agents/antigravity";
@@ -8,12 +8,38 @@ import { claudeAgent } from "./agents/claude";
 import { codexAgent } from "./agents/codex";
 import { type AgentKind, type ClientMessage, PROTOCOL_VERSION, type StartMessage } from "./protocol";
 import { CONNECTOR, createEmit, type Emit } from "./util";
+import { WINDOWS } from "./windows";
 
 const AGENTS: Record<AgentKind, AgentFactory> = { "claude-code": claudeAgent, codex: codexAgent, antigravity: antigravityAgent };
 
 /** A folder name made safe: what the workspace's `folder` becomes under the connector's own folder. */
 function safeFolder(name: string): string {
   return name.replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 80) || "turn";
+}
+
+/** What marks the top of a repository for the agents: Git's folder, and that of `repo`, which keeps many of them. */
+const REPOSITORY_MARKS = [".git", ".repo"];
+
+/**
+ * The empty folder an agent works in, `<temporary folder>/otti-connect/<name>`: nothing on this machine is the
+ * conversation's. The agents take a repository around their folder for the project they work on: they follow its
+ * instructions, run its hooks and MCP servers, and copy it for their subagents. A temporary folder can lie in one:
+ * Windows' is in the person's home folder, which some people keep in Git. An empty mark in the folder itself, which
+ * makes no repository, ends their search there.
+ */
+function workingFolder(name: string): string {
+  const folder = join((!WINDOWS && process.env.TMPDIR) || tmpdir(), "otti-connect", safeFolder(name));
+  mkdirSync(folder, { recursive: true });
+  // As the system names it: Windows' temporary folder may be given in a short form (`C:\Users\SAMSMI~1\…`).
+  const cwd = WINDOWS ? realpathSync.native(folder) : folder;
+  const above = (mark: string) => {
+    for (let dir = dirname(cwd); ; dir = dirname(dir)) {
+      if (existsSync(join(dir, mark))) return true;
+      if (dir === dirname(dir)) return false;
+    }
+  };
+  for (const mark of REPOSITORY_MARKS) if (above(mark)) writeFileSync(join(cwd, mark), "");
+  return cwd;
 }
 
 /**
@@ -78,9 +104,7 @@ export async function runTurn(): Promise<number> {
   }
   let cwd: string;
   try {
-    // Nothing on this machine is the conversation's: the agent works in an empty folder of its own.
-    cwd = join(process.env.TMPDIR || tmpdir(), "otti-connect", safeFolder(String(start.workspace?.folder ?? "")));
-    mkdirSync(cwd, { recursive: true });
+    cwd = workingFolder(String(start.workspace?.folder ?? ""));
     process.chdir(cwd);
   } catch (error) {
     emit({ type: "error", code: "bad_message", message: `The connector could not enter the agent's working folder: ${(error as Error).message}` });

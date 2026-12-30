@@ -1,3 +1,4 @@
+import type { ChildProcess } from "node:child_process";
 import type { StartMessage, ToolContent, ToolResultMessage, UserMessage } from "../protocol";
 import type { Emit } from "../util";
 
@@ -31,6 +32,27 @@ export const AGENT_LABELS = { "claude-code": "Claude Code", codex: "Codex", anti
 /** A turn that already ended (the agent could not start): it only waits for the client to close the input. */
 export function endedTurn(status: number): AgentTurn {
   return { toolResult() {}, message() {}, close() {}, exited: Promise.resolve(status) };
+}
+
+/** How long an agent's output is still read once its program has exited. */
+const OUTPUT_END_MS = 2_000;
+
+/**
+ * The exit status of an agent's program, once its output has ended too. A program it started in the background, as Codex
+ * does Git, can hold that output open longer, on Windows, where it inherits it: the turn doesn't wait for that one.
+ */
+export function programExit(child: ChildProcess): Promise<number> {
+  return new Promise((resolve) => {
+    let timer: NodeJS.Timeout | undefined;
+    const done = (code: number | null, signal: NodeJS.Signals | null) => {
+      clearTimeout(timer);
+      resolve(code ?? (signal ? 1 : 0));
+    };
+    child.on("close", done);
+    child.on("exit", (code, signal) => {
+      timer = setTimeout(() => done(code, signal), OUTPUT_END_MS);
+    });
+  });
 }
 
 /** The answer a tool call gets when the turn ends before the client answered it. */

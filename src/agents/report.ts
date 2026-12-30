@@ -4,11 +4,12 @@ import type { AgentReport } from "../host-api";
 import type { AgentKind } from "../protocol";
 import { agentEnvironment } from "../util";
 import { PINNED_AGENTS } from "../versions";
+import { endTree, WINDOWS } from "../windows";
 import { AGENT_LABELS } from "./agent";
 import { AGY_ADDED_ENV, AGY_REMOVED_ENV, locateAgy } from "./antigravity";
 import { CLAUDE_ADDED_ENV, CLAUDE_REMOVED_ENV, claudeExecutable, locateSdk } from "./claude";
 import { CODEX_REMOVED_ENV, codexModelOptions, locateCodex } from "./codex";
-import { AGENT_NAMES, agentCommand, agentsDir, installedDir, overrideOf, type Program, targetLabel, currentTarget, unsupportedReason, versionDir } from "./pinned";
+import { AGENT_NAMES, agentCommand, agentsDir, installedDir, installSize, overrideOf, type Program, targetLabel, currentTarget, unsupportedReason, versionDir, TERMINAL } from "./pinned";
 import { agentsToInstall, leftOutText } from "./used";
 
 /**
@@ -24,10 +25,11 @@ import { agentsToInstall, leftOutText } from "./used";
  * never reaches the report.
  */
 
-/** How long one of an agent's own commands may take. */
-export const CHECK_TIMEOUT_MS = 5_000;
+/** How long one of an agent's own commands may take. Windows' virus scanner reads the whole program, some 300 MB, before it
+ * starts for the first time. */
+export const CHECK_TIMEOUT_MS = WINDOWS ? 20_000 : 5_000;
 /** `agy models` queries Google for the account's available models, and `codex debug models` OpenAI. */
-export const MODELS_TIMEOUT_MS = 10_000;
+export const MODELS_TIMEOUT_MS = WINDOWS ? 20_000 : 10_000;
 /** The most of a command's standard output that is kept: `codex debug models` prints each model's instructions too, about 1 MB. */
 const OUTPUT_MAX = 65_536;
 const CODEX_CATALOG_MAX = 16 * 1024 * 1024;
@@ -49,7 +51,7 @@ type CommandResult = { code: number | null; stdout: string; stderr: string; time
 
 /**
  * Runs one of an agent's commands with no input, in its own process group
- * (so a timeout ends whatever it started), and keeps the start of its
+ * where there are such (so a timeout ends whatever it started), and keeps the start of its
  * standard output (`maxOutput` characters) and 16 KiB of its standard error
  * (for local status checks only, never forwarded).
  */
@@ -71,7 +73,7 @@ export function runCommand(program: Program, args: string[], env: Record<string,
     const timer = setTimeout(() => {
       try {
         if (group && child.pid) process.kill(-child.pid, "SIGKILL");
-        else child.kill("SIGKILL");
+        else endTree(child);
       } catch {
         // It ended meanwhile.
       }
@@ -151,7 +153,7 @@ const headless = () => process.platform === "linux" && !process.env.DISPLAY && !
 
 /** An agent Octomerge Connect can't run: why, and what to do. */
 function notInstalled(kind: AgentKind, context: ReportContext): AgentReport {
-  const pin = PINNED_AGENTS[kind];
+  const { version } = PINNED_AGENTS[kind], { downloadMB } = installSize(kind);
   const variable = overrideOf(kind);
   const unsupported = unsupportedReason(kind);
   const failure = context.failures?.get(kind);
@@ -160,20 +162,20 @@ function notInstalled(kind: AgentKind, context: ReportContext): AgentReport {
   // Its program isn't the one installed any more: Octomerge Connect installs it again by itself.
   const changed = kind === "antigravity" && !unsupported && !variable && !failure && installedDir(kind) !== null;
   // What the person can have installed: an agent left out, one that changed, and one whose install failed.
-  const download = !unsupported && !variable && (leftOut || changed || failure || running) ? { download: { megabytes: pin.downloadMB, ...(running ? { running } : failure ? { failed: true } : {}) } } : {};
+  const download = !unsupported && !variable && (leftOut || changed || failure || running) ? { download: { megabytes: downloadMB, ...(running ? { running } : failure ? { failed: true } : {}) } } : {};
   if (running) return { kind, installed: false, ...download };
   const detail =
     unsupported ??
     failure ??
-    (leftOut ? `${AGENT_NAMES[kind]} ${pin.version}: ${leftOutText(kind)}` : undefined) ??
-    (changed ? `The program in ${versionDir(kind)} isn't ${AGENT_NAMES[kind]} ${pin.version} any more: Octomerge Connect installs it again.` : undefined) ??
+    (leftOut ? `${AGENT_NAMES[kind]} ${version}: ${leftOutText(kind)}` : undefined) ??
+    (changed ? `The program in ${versionDir(kind)} isn't ${AGENT_NAMES[kind]} ${version} any more: Octomerge Connect installs it again.` : undefined) ??
     (variable === "OTTI_CONNECT_HOME"
       ? `OTTI_CONNECT_HOME names ${process.env.OTTI_CONNECT_HOME}, which doesn't hold the Claude Agent SDK with @modelcontextprotocol/sdk and zod beside it.`
       : variable === "OTTI_CONNECT_CLAUDE"
         ? "OTTI_CONNECT_CLAUDE is set, so Octomerge Connect doesn't install Claude Code, and the Claude Agent SDK that runs it isn't installed: name a folder that holds it with OTTI_CONNECT_HOME."
         : variable
           ? `${variable} names ${process.env[variable]}, which isn't a program Octomerge Connect can run.`
-          : `\`otti-connect start\` installs ${AGENT_NAMES[kind]} ${pin.version} (a ${pin.downloadMB} MB download), and so does \`otti-connect install\`.`);
+          : `\`otti-connect start\` installs ${AGENT_NAMES[kind]} ${version} (a ${downloadMB} MB download), and so does \`otti-connect install\`.`);
   return { kind, installed: false, detail, ...download };
 }
 
@@ -204,7 +206,7 @@ async function claudeReport(context: ReportContext): Promise<AgentReport> {
     signedIn,
     models: CLAUDE_MODELS,
     ...(signedIn === false
-      ? { detail: `Not signed in: run \`${agentCommand(kind, "auth login", program)}\` in a terminal on this agent host, Claude Code's own sign-in.` }
+      ? { detail: `Not signed in: run \`${agentCommand(kind, "auth login", program)}\` in ${TERMINAL} on this agent host, Claude Code's own sign-in.` }
       : signedIn === null
         ? { detail: unanswered("claude auth status", status) }
         : {}),
@@ -239,7 +241,7 @@ async function codexReport(context: ReportContext): Promise<AgentReport> {
     models,
     ...(Object.keys(modelOptions).length ? { modelOptions } : {}),
     ...(signedIn === false
-      ? { detail: `Not signed in: run \`${agentCommand(kind, headless() ? "login --device-auth" : "login", codex)}\` in a terminal on this agent host, Codex's own sign-in.` }
+      ? { detail: `Not signed in: run \`${agentCommand(kind, headless() ? "login --device-auth" : "login", codex)}\` in ${TERMINAL} on this agent host, Codex's own sign-in.` }
       : signedIn === null
         ? { detail: unanswered("codex login status", status) }
         : {}),
@@ -267,13 +269,13 @@ async function antigravityReport(context: ReportContext): Promise<AgentReport> {
     signedIn,
     ...(models?.length ? { models } : {}),
     ...(signedIn === false
-      ? { detail: `Not signed in: run \`${agentCommand(kind, "acp --login", agy)}\` in a terminal on this agent host, Antigravity's own sign-in.` }
+      ? { detail: `Not signed in: run \`${agentCommand(kind, "acp --login", agy)}\` in ${TERMINAL} on this agent host, Antigravity's own sign-in.` }
       : signedIn === null
         ? {
             detail:
               modelsResult.timedOut || modelsResult.failed
                 ? unanswered("agy models", modelsResult, MODELS_TIMEOUT_MS)
-                : `\`agy models\` didn't return Antigravity's models: if it isn't signed in, run \`${agentCommand(kind, "acp --login", agy)}\` in a terminal on this agent host, its own sign-in.`,
+                : `\`agy models\` didn't return Antigravity's models: if it isn't signed in, run \`${agentCommand(kind, "acp --login", agy)}\` in ${TERMINAL} on this agent host, its own sign-in.`,
           }
         : {}),
   };

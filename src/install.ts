@@ -1,17 +1,20 @@
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { chmodSync, closeSync, createReadStream, createWriteStream, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { chmodSync, closeSync, createReadStream, createWriteStream, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
+import { rm } from "node:fs/promises";
+import { dirname, join, relative, sep } from "node:path";
 import { createGunzip } from "node:zlib";
 import {
   AGENT_KINDS,
   AGENT_NAMES,
+  agyFile,
   antigravityArchive,
   codexBinary,
   codexLauncher,
   COMMAND_NAMES,
   currentTarget,
   installedDir,
+  installSize,
   MANIFEST_FILE,
   overrideOf,
   pinnedSpec,
@@ -30,6 +33,7 @@ import { tryLock } from "./lock";
 import type { AgentKind } from "./protocol";
 import { CONNECTOR, locateExecutable } from "./util";
 import { CLAUDE_CODE, CODEX, NPM_REGISTRY, PINNED_AGENTS } from "./versions";
+import { endTree, makePrivateFolder, REMOVE_RETRIES, renameFolder, WINDOWS } from "./windows";
 
 /**
  * The agents installer: makes sure the pinned agents (src/versions.ts) are in
@@ -40,8 +44,8 @@ import { CLAUDE_CODE, CODEX, NPM_REGISTRY, PINNED_AGENTS } from "./versions";
  *   the lock this release brings (src/agents/locks.ts): npm installs the
  *   packages it names, checks each against its SHA-512 and looks for nothing
  *   newer. The agents' optional packages hold their builds for each platform.
- * - Antigravity's CLI is Google's release archive, checked against its
- *   pinned SHA-512 before it is unpacked, as Google's installer does.
+ * - Antigravity's CLI is Google's release, checked against its pinned
+ *   SHA-512 before it is used, as Google's installer does.
  *
  * Each install goes into a temporary folder beside its final one
  * (`.<version>.<pid>.<random>.partial`), gets checked, gets its manifest
@@ -100,6 +104,10 @@ export type InstallOptions = {
   signal?: AbortSignal;
 };
 
+/** Makes a folder of the agents'. Others may read it, as in a container, but not change it: on Windows, in a folder on
+ * another drive, everybody could. */
+const makeFolder = (dir: string) => (WINDOWS ? makePrivateFolder(dir) : mkdirSync(dir, { recursive: true }));
+
 const versionOf = (kind: AgentKind) => PINNED_AGENTS[kind].version;
 const nameOf = (kind: AgentKind) => `${AGENT_NAMES[kind]} ${versionOf(kind)}`;
 
@@ -141,7 +149,7 @@ export async function installAgents(options: InstallOptions): Promise<InstallOut
   }
   try {
     // What earlier installs that stopped left behind; another installer can't be at work while this one holds the lock.
-    sweep(options.dir, false, options.say);
+    await sweep(options.dir, false, options.say);
     let introduced = false;
     for (const kind of missing) {
       if (options.signal?.aborted) {
@@ -162,7 +170,7 @@ export async function installAgents(options: InstallOptions): Promise<InstallOut
       if (state === "changed") options.say(`${nameOf(kind)} in ${versionDir(kind, options.dir)} changed since Octomerge Connect installed it (it may have updated itself): installing it again.`);
       outcomes.set(kind, await installOne(kind, options, target, foreign));
     }
-    if (options.prune && !options.signal?.aborted) sweep(options.dir, true, options.say);
+    if (options.prune && !options.signal?.aborted) await sweep(options.dir, true, options.say);
   } finally {
     release();
   }
@@ -180,15 +188,18 @@ function programFiles(kind: AgentKind, folder: string, target: Target): string[]
     const binary = codexBinary(folder, target);
     return binary && existsSync(codexLauncher(folder)) ? [codexLauncher(folder), binary] : null;
   }
-  const agy = join(folder, "agy");
+  const agy = agyFile(folder, target);
   return existsSync(agy) ? [agy] : null;
 }
 
-/** The sizes of the agent's programs, by their path in the install: a program that updated itself has another. */
+/** The sizes of the agent's programs, by their path in the install, which reads the same on every system: a program that
+ * updated itself has another. The paths are compared as they really are: Node.js names a package's files that way, and a
+ * folder above the install can be a link, as somebody's home folder. */
 function programSizes(kind: AgentKind, folder: string, target: Target): Record<string, number> | null {
   const files = programFiles(kind, folder, target);
   if (!files) return null;
-  return Object.fromEntries(files.map((file) => [relative(folder, file), statSync(file).size]));
+  const install = realpathSync(folder);
+  return Object.fromEntries(files.map((file) => [relative(install, realpathSync(file)).split(sep).join("/"), statSync(file).size]));
 }
 
 /**
@@ -232,14 +243,14 @@ function entries(dir: string): string[] {
  * Removes what stopped installs left (dot folders) and, with `versions`, the
  * versions this release doesn't pin. Only under the install lock.
  */
-function sweep(dir: string, versions: boolean, say: (line: string) => void): void {
+async function sweep(dir: string, versions: boolean, say: (line: string) => void): Promise<void> {
   for (const kind of AGENT_KINDS) {
     const parent = join(dir, kind);
     for (const name of entries(parent)) {
       if (name === versionOf(kind)) continue;
       if (!name.startsWith(".") && !versions) continue;
       try {
-        removeTree(join(parent, name));
+        await removeTree(join(parent, name));
         if (!name.startsWith(".")) say(`Removed ${AGENT_NAMES[kind]} ${name}: this version of Octomerge Connect runs ${versionOf(kind)}.`);
       } catch (error) {
         say(`Couldn't remove ${join(parent, name)}: ${(error as Error).message}`);
@@ -251,7 +262,7 @@ function sweep(dir: string, versions: boolean, say: (line: string) => void): voi
 /** Waits for the agents folder's install lock while another live Octomerge Connect holds it. */
 async function installLock(dir: string, say: (line: string) => void, signal?: AbortSignal): Promise<() => void> {
   try {
-    mkdirSync(dir, { recursive: true });
+    makeFolder(dir);
   } catch (error) {
     throw new InstallError(`Octomerge Connect can't create ${dir}: ${(error as NodeJS.ErrnoException).code ?? (error as Error).message}`);
   }
@@ -276,16 +287,20 @@ async function installOne(kind: AgentKind, options: InstallOptions, target: Targ
   const final = versionDir(kind, options.dir);
   const parent = dirname(final);
   const temp = join(parent, `.${versionOf(kind)}.${process.pid}.${randomBytes(4).toString("hex")}.partial`);
-  const pin = PINNED_AGENTS[kind];
+  // What the install needs only meanwhile: npm's cache, and a home folder for the program's first run.
+  const scratch = `${temp}.scratch`;
+  const size = installSize(kind, target);
   const started = Date.now();
   const progress = { text: "" };
-  options.say(`Installing ${nameOf(kind)}${foreign ? ` for ${targetLabel(target)}` : ""} (a ${pin.downloadMB} MB download, ${pin.diskMB} MB on disk) …`);
+  options.say(`Installing ${nameOf(kind)}${foreign ? ` for ${targetLabel(target)}` : ""} (a ${size.downloadMB} MB download, ${size.diskMB} MB on disk) …`);
   const ticker = setInterval(() => options.say(`  … ${progress.text || `still installing ${AGENT_NAMES[kind]}`} (${duration(Date.now() - started)})`), TICK_MS);
   try {
-    mkdirSync(parent, { recursive: true });
+    makeFolder(parent);
     mkdirSync(temp);
-    if (kind === "antigravity") await installAntigravity(temp, target, foreign, options.signal, progress);
-    else await installFromNpm(kind, temp, target, foreign, options.signal);
+    mkdirSync(scratch);
+    if (kind === "antigravity") await installAntigravity(temp, scratch, target, foreign, options.signal, progress);
+    // npm refuses the lock in a folder that it reaches through a link, as where somebody's home folder is one.
+    else await installFromNpm(kind, realpathSync(temp), realpathSync(scratch), target, foreign, options.signal);
     const files = programSizes(kind, temp, target);
     if (!files) throw new InstallError(`the install holds no program of ${AGENT_NAMES[kind]}'s for ${targetLabel(target)}.`);
     // Written last: a folder without it, or with another one, is never used.
@@ -296,23 +311,21 @@ async function installOne(kind: AgentKind, options: InstallOptions, target: Targ
     if (existsSync(final)) {
       // An install this release doesn't take (another platform's, another release's of the same version, one that changed): replaced.
       const aside = join(parent, `.${versionOf(kind)}.${process.pid}.${randomBytes(4).toString("hex")}.old`);
-      renameSync(final, aside);
-      renameSync(temp, final);
-      removeTree(aside);
-    } else renameSync(temp, final);
+      await renameFolder(final, aside);
+      await renameFolder(temp, final);
+      await removeTree(aside).catch(() => {});
+    } else await renameFolder(temp, final);
     options.say(`Installed ${nameOf(kind)} (${duration(Date.now() - started)}).`);
     return { kind, state: "installed", folder: final };
   } catch (error) {
-    try {
-      removeTree(temp);
-    } catch {
-      // The next install removes it.
-    }
+    await removeTree(temp).catch(() => {});
     const reason = options.signal?.aborted ? "Octomerge Connect stopped before the install finished." : (error as Error).message;
     options.say(`Couldn't install ${nameOf(kind)}: ${reason}`);
     return failure(kind, reason);
   } finally {
     clearInterval(ticker);
+    // What can't go now, as a file that another program has open, goes at the next start (`sweep`).
+    await removeTree(scratch).catch(() => {});
   }
 }
 
@@ -325,13 +338,15 @@ function failure(kind: AgentKind, reason: string): InstallOutcome {
 // npm: Claude Code and Codex
 // ---------------------------------------------------------------------------
 
-/** npm: the one that started Octomerge Connect (`npx`), the one beside this Node.js, or the one on the PATH. */
+/** npm: the one that started Octomerge Connect (`npx`), the one beside this Node.js, or the one on the PATH. On Windows
+ * the PATH has a script that starts npm, `npm.cmd`, which no program can run by itself: npm is beside it. */
 function locateNpm(): { file: string; args: string[] } | null {
   const bin = dirname(process.execPath);
-  for (const path of [process.env.npm_execpath, join(bin, "..", "lib", "node_modules", "npm", "bin", "npm-cli.js"), join(bin, "node_modules", "npm", "bin", "npm-cli.js")])
+  const found = locateExecutable(["npm"]);
+  const beside = (folder: string) => join(folder, "node_modules", "npm", "bin", "npm-cli.js");
+  for (const path of [process.env.npm_execpath, join(bin, "..", "lib", "node_modules", "npm", "bin", "npm-cli.js"), beside(bin), ...(WINDOWS && found ? [beside(dirname(found))] : [])])
     if (path && /npm-cli\.[cm]?js$/.test(path) && existsSync(path)) return { file: process.execPath, args: [path] };
-  const npm = locateExecutable(["npm"]);
-  return npm ? { file: npm, args: [] } : null;
+  return found && !(WINDOWS && /\.(cmd|bat)$/i.test(found)) ? { file: found, args: [] } : null;
 }
 
 /** npm's settings from the environment that `npx` passes on (its registry, its prefix) don't apply to the install; the person's network settings do. */
@@ -343,11 +358,10 @@ function npmEnvironment(): Record<string, string> {
   return env;
 }
 
-async function installFromNpm(kind: NpmAgent, temp: string, target: Target, foreign: boolean, signal?: AbortSignal): Promise<void> {
+async function installFromNpm(kind: NpmAgent, temp: string, scratch: string, target: Target, foreign: boolean, signal?: AbortSignal): Promise<void> {
   const npm = locateNpm();
   if (!npm) throw new InstallError(`npm isn't on this computer, and Octomerge Connect installs ${AGENT_NAMES[kind]} with it. Install Node.js with npm, then start Octomerge Connect again.`);
   const packages: Record<string, string> = kind === "claude-code" ? CLAUDE_CODE.packages : CODEX.packages;
-  const cache = join(temp, ".npm-cache");
   const lock = AGENT_LOCKS[kind];
   writeFileSync(join(temp, "package.json"), `${JSON.stringify({ name: lock.name, private: true, dependencies: packages }, null, 2)}\n`);
   writeFileSync(join(temp, "package-lock.json"), `${JSON.stringify(lock, null, 2)}\n`);
@@ -356,8 +370,8 @@ async function installFromNpm(kind: NpmAgent, temp: string, target: Target, fore
     "ci",
     "--prefix", temp,
     "--registry", NPM_REGISTRY,
-    // Its own cache, removed with the install's leftovers: the agents' builds don't stay twice on disk.
-    "--cache", cache,
+    // Its own cache, removed with the scratch folder: the agents' builds don't stay twice on disk.
+    "--cache", join(scratch, "npm-cache"),
     "--no-audit",
     "--no-fund",
     "--no-update-notifier",
@@ -369,7 +383,6 @@ async function installFromNpm(kind: NpmAgent, temp: string, target: Target, fore
     ...(foreign ? [`--os=${target.os}`, `--cpu=${target.arch}`, ...(target.libc ? [`--libc=${target.libc}`] : [])] : []),
   ];
   const result = await run(npm.file, args, { cwd: temp, env: npmEnvironment(), timeoutMs: NPM_TIMEOUT_MS, signal });
-  removeTree(cache);
   if (result.code !== 0) throw new InstallError(result.timedOut ? `npm install didn't finish within ${duration(NPM_TIMEOUT_MS)}.` : npmFailure(result.output, result.code));
 
   // What npm installed is what this release pins, with the build for the platform.
@@ -383,10 +396,10 @@ async function installFromNpm(kind: NpmAgent, temp: string, target: Target, fore
     if (claudeCode !== CLAUDE_CODE.version) throw new InstallError(`The Claude Agent SDK brings Claude Code ${String(claudeCode)}, not ${CLAUDE_CODE.version}.`);
     const build = entry ? sdkClaudeBuild(entry, target) : null;
     if (!build) throw new InstallError(`npm didn't install the Claude Code build for ${targetLabel(target)}${BROKE_OFF}`);
-    if (!foreign) await checkVersion(kind, build, [], temp);
+    if (!foreign) await checkVersion(kind, build, [], scratch);
   } else {
     if (!codexBinary(temp, target)) throw new InstallError(`npm didn't install Codex's program for ${targetLabel(target)}${BROKE_OFF}`);
-    if (!foreign) await checkVersion(kind, process.execPath, [codexLauncher(temp)], temp);
+    if (!foreign) await checkVersion(kind, process.execPath, [codexLauncher(temp)], scratch);
   }
 }
 
@@ -427,26 +440,30 @@ function npmFailure(output: string, code: number | null): string {
 }
 
 // ---------------------------------------------------------------------------
-// Antigravity's CLI: Google's archive, checked against its SHA-512
+// Antigravity's CLI: Google's release, checked against its SHA-512
 // ---------------------------------------------------------------------------
 
-async function installAntigravity(temp: string, target: Target, foreign: boolean, signal: AbortSignal | undefined, progress: { text: string }): Promise<void> {
+async function installAntigravity(temp: string, scratch: string, target: Target, foreign: boolean, signal: AbortSignal | undefined, progress: { text: string }): Promise<void> {
   const archive = antigravityArchive(target);
   if (!archive) throw new InstallError(unsupportedReason("antigravity", target) ?? `there is no archive for ${targetLabel(target)}.`);
-  const file = join(temp, "agy.tar.gz");
+  const agy = agyFile(temp, target);
+  // Windows' release is the program itself.
+  const packed = archive.url.endsWith(".tar.gz");
+  const file = packed ? join(temp, "agy.tar.gz") : agy;
   const { sha512 } = await download(archive.url, file, signal, (bytes, total) => {
     progress.text = `downloaded ${Math.round(bytes / 1e6)}${total ? ` of ${Math.round(total / 1e6)}` : ""} MB of ${AGENT_NAMES.antigravity}`;
   });
   if (sha512 !== archive.sha512)
     throw new InstallError(`the download from ${archive.url} doesn't match the SHA-512 Octomerge Connect pins for it (${sha512.slice(0, 16)}… instead of ${archive.sha512.slice(0, 16)}…), so it wasn't installed.`);
-  const agy = join(temp, "agy");
-  if (!(await unpackFile(file, "antigravity", agy))) throw new InstallError("Google's archive holds no program `antigravity`.");
-  rmSync(file);
+  if (packed) {
+    if (!(await unpackFile(file, "antigravity", agy))) throw new InstallError("Google's archive holds no program `antigravity`.");
+    rmSync(file);
+  }
   chmodSync(agy, 0o755);
   if (foreign) return;
   // As Google's installer does on macOS, in case the download was marked as one.
   if (process.platform === "darwin") await run("xattr", ["-d", "com.apple.quarantine", agy], { cwd: temp, env: process.env as Record<string, string>, timeoutMs: 10_000 }).catch(() => {});
-  await checkVersion("antigravity", agy, [], temp);
+  await checkVersion("antigravity", agy, [], scratch);
 }
 
 /** Downloads `url` into `file`, hashing it on the way: its SHA-512 in hex. */
@@ -631,7 +648,7 @@ function run(file: string, args: string[], options: { cwd: string; env: Record<s
     };
     child.stdout.on("data", keep);
     child.stderr.on("data", keep);
-    const stop = () => child.kill("SIGTERM");
+    const stop = () => (WINDOWS ? endTree(child) : child.kill("SIGTERM"));
     const timer = setTimeout(() => {
       timedOut = true;
       stop();
@@ -651,33 +668,30 @@ function run(file: string, args: string[], options: { cwd: string; env: Record<s
 }
 
 /** Runs a fresh install's program with `--version`, in a home folder of its own: it runs here, and it is the pinned version. */
-async function checkVersion(kind: AgentKind, file: string, args: string[], temp: string): Promise<void> {
-  const home = join(temp, ".check-home");
+async function checkVersion(kind: AgentKind, file: string, args: string[], scratch: string): Promise<void> {
+  const home = join(scratch, "home");
   mkdirSync(home, { recursive: true });
   const env: Record<string, string> = {};
   for (const [name, value] of Object.entries(process.env)) if (value !== undefined) env[name] = value;
   Object.assign(env, { HOME: home, CODEX_HOME: join(home, ".codex"), DISABLE_AUTOUPDATER: "1", AGY_CLI_DISABLE_AUTO_UPDATE: "true" });
-  try {
-    const result = await run(file, [...args, "--version"], { cwd: temp, env, timeoutMs: CHECK_TIMEOUT_MS });
-    const version = versionOf(kind);
-    if (result.code === 0 && new RegExp(`(^|[^0-9.])${version.replace(/\./g, "\\.")}($|[^0-9])`).test(result.output)) return;
-    const said = result.output.trim().split(/\r?\n/).slice(-2).join(" ").slice(0, 300);
-    throw new InstallError(
-      result.timedOut
-        ? `the program didn't say its version within ${duration(CHECK_TIMEOUT_MS)}.`
-        : result.code === 0
-          ? `the program installed says it is ${said || "no version"}, not ${version}.`
-          : `the program installed doesn't run here (exit code ${result.code ?? "none"}${said ? `: ${said}` : ""}).`,
-    );
-  } finally {
-    removeTree(home);
-  }
+  if (WINDOWS) Object.assign(env, { USERPROFILE: home, APPDATA: join(home, "AppData", "Roaming"), LOCALAPPDATA: join(home, "AppData", "Local") });
+  const result = await run(file, [...args, "--version"], { cwd: home, env, timeoutMs: CHECK_TIMEOUT_MS });
+  const version = versionOf(kind);
+  if (result.code === 0 && new RegExp(`(^|[^0-9.])${version.replace(/\./g, "\\.")}($|[^0-9])`).test(result.output)) return;
+  const said = result.output.trim().split(/\r?\n/).slice(-2).join(" ").slice(0, 300);
+  throw new InstallError(
+    result.timedOut
+      ? `the program didn't say its version within ${duration(CHECK_TIMEOUT_MS)}.`
+      : result.code === 0
+        ? `the program installed says it is ${said || "no version"}, not ${version}.`
+        : `the program installed doesn't run here (exit code ${result.code ?? "none"}${said ? `: ${said}` : ""}).`,
+  );
 }
 
 /** Removes a folder and what it holds, read-only folders in it included. */
-function removeTree(path: string): void {
+async function removeTree(path: string): Promise<void> {
   try {
-    rmSync(path, { recursive: true, force: true });
+    await rm(path, { recursive: true, force: true, ...REMOVE_RETRIES });
     return;
   } catch (error) {
     if (!["EACCES", "EPERM", "ENOTEMPTY"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
@@ -686,7 +700,7 @@ function removeTree(path: string): void {
     try {
       chmodSync(folder, 0o700);
     } catch {
-      // Not ours: rmSync says so below.
+      // Not ours: rm says so below.
     }
     for (const name of entries(folder)) {
       const child = join(folder, name);
@@ -698,7 +712,7 @@ function removeTree(path: string): void {
     }
   };
   writable(path);
-  rmSync(path, { recursive: true, force: true });
+  await rm(path, { recursive: true, force: true });
 }
 
 // ---------------------------------------------------------------------------
@@ -718,7 +732,7 @@ export function linkPrograms(binDir: string, dir: string, target: Target = curre
     const folder = installedDir(kind, dir, target);
     if (!folder) continue;
     const entry = kind === "claude-code" ? sdkEntry(folder) : null;
-    const program = kind === "claude-code" ? (entry ? sdkClaudeBuild(entry, target) : null) : kind === "codex" ? codexLauncher(folder) : join(folder, "agy");
+    const program = kind === "claude-code" ? (entry ? sdkClaudeBuild(entry, target) : null) : kind === "codex" ? codexLauncher(folder) : agyFile(folder, target);
     if (!program || !existsSync(program)) continue;
     const link = join(binDir, COMMAND_NAMES[kind]);
     try {

@@ -3,8 +3,9 @@ import { createInterface } from "node:readline";
 import type { ModelOptions } from "../host-api";
 import { OWN_CALL_INPUT_MAX, OWN_CALL_OUTPUT_MAX, type ImageData, type TurnRefusal } from "../protocol";
 import { agentEnvironment, boundedValue, locateExecutable, storableText } from "../util";
-import { type AgentFactory, endedTurn } from "./agent";
-import { agentCommand, pinnedProgram, type Program } from "./pinned";
+import { type AgentFactory, endedTurn, programExit } from "./agent";
+import { agentCommand, pinnedProgram, type Program, TERMINAL } from "./pinned";
+import { endTree, WINDOWS } from "../windows";
 
 /**
  * Codex as `codex app-server` (JSON-RPC 2.0 on stdio), the way t3code and
@@ -157,6 +158,7 @@ export const codexAgent: AgentFactory = async ({ start, emit, cwd }) => {
     cwd,
     env: agentEnvironment(CODEX_REMOVED_ENV),
     stdio: ["pipe", "pipe", "inherit"],
+    windowsHide: true,
   });
   child.stdin.on("error", () => {});
   const send = (message: unknown) => {
@@ -197,7 +199,8 @@ export const codexAgent: AgentFactory = async ({ start, emit, cwd }) => {
     sandbox: "read-only",
     ...(start.agent.model ? { model: start.agent.model } : {}),
     serviceTier,
-    developerInstructions: `${start.instructions}\n\nHow Octomerge's tools reach you here: they are among your functions. Your own web search works here too.`,
+    // Codex tells its model of the sandbox by itself, and the model would take the conversation's workspace for read-only too.
+    developerInstructions: `${start.instructions}\n\nHow Octomerge's tools reach you here: they are among your functions. The sandbox (read-only, network restricted) is about this computer alone, where nothing of the conversation is. It doesn't hold for Octomerge's tools: they write files, run commands and reach the network in the conversation's workspace. Your own web search works here too.`,
     ...(dynamic ? { serviceName: "Octomerge", dynamicTools: start.tools.map((tool) => ({ type: "function", name: tool.name, description: tool.description, inputSchema: tool.inputSchema })) } : {}),
   });
   const openThread = () => {
@@ -269,7 +272,7 @@ export const codexAgent: AgentFactory = async ({ start, emit, cwd }) => {
             type: "error",
             code: auth ? "not_signed_in" : "agent_failed",
             message: auth
-              ? `Codex is not signed in on the computer Octomerge Connect runs on (${error}). Sign in there with \`${agentCommand("codex", "login", codex)}\` in a terminal, then send the message again.`
+              ? `Codex is not signed in on the computer Octomerge Connect runs on (${error}). Sign in there with \`${agentCommand("codex", "login", codex)}\` in ${TERMINAL}, then send the message again.`
               : `Codex could not start its thread: ${error}`,
           });
         }
@@ -419,7 +422,7 @@ export const codexAgent: AgentFactory = async ({ start, emit, cwd }) => {
       end({ type: "error", code: "agent_failed", message: `Codex could not start: ${storableText(error.message)}` });
       resolve(1);
     });
-    child.on("close", (code, signal) => resolve(code ?? (signal ? 1 : 0)));
+    void programExit(child).then(resolve);
   });
 
   request("initialize", { clientInfo: { name: "octomerge", title: "Octomerge", version: "1" }, capabilities: { experimentalApi: true } }, { kind: "initialize" });
@@ -445,8 +448,9 @@ export const codexAgent: AgentFactory = async ({ start, emit, cwd }) => {
     },
     close() {
       child.stdin.end();
-      // app-server exits when its input closes; one that doesn't is stopped.
-      setTimeout(() => child.kill("SIGTERM"), 10_000).unref();
+      // app-server exits when its input closes; one that doesn't is stopped. On Windows that ends Codex's launcher alone,
+      // which can't pass it on, so what the launcher started is ended with it.
+      setTimeout(() => (WINDOWS ? endTree(child) : child.kill("SIGTERM")), 10_000).unref();
     },
     exited,
   };

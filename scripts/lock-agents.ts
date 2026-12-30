@@ -23,7 +23,7 @@ import { CLAUDE_CODE, CODEX, NPM_REGISTRY } from "../src/versions";
 
 const MINIMUM_AGE_DAYS = 3;
 const LOCKS = join(import.meta.dirname, "..", "src", "agents", "locks");
-const PLATFORMS = ["linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64"];
+const PLATFORMS = ["linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64", "win32-x64", "win32-arm64"];
 
 /** What each lock is made from, and the packages that hold the agent's builds for the platforms Octomerge Connect runs on. */
 const AGENTS: Record<NpmAgent, { packages: Record<string, string>; builds: string[] }> = {

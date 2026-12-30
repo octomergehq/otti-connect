@@ -210,6 +210,9 @@ export const claudeAgent: AgentFactory = async ({ start, emit, cwd }) => {
       ...(start.agent.model ? { model: start.agent.model } : {}),
       ...(start.agent.effort ? { effort: start.agent.effort } : {}),
       ...(start.session ? { resume: start.session } : {}),
+      // The person's own settings, as on every start of Claude Code. The others are a project's, which it looks for in the
+      // folders above its own, such as the home folder's `CLAUDE.md` and `.mcp.json`: no project of the chat is there.
+      settingSources: ["user"],
       // The files are not on this machine: Claude Code's own file and shell tools are off.
       tools: OWN_TOOLS,
       mcpServers: { octomerge: { type: "sdk", name: "octomerge", instance: server } },

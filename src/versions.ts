@@ -60,16 +60,19 @@ export const CODEX = {
 } as const;
 
 /**
- * Google Antigravity's CLI (`agy`): Google's release archive for each
- * platform, which holds the program as `antigravity`, checked against its
- * SHA-512 before it is unpacked, as Google's installer
- * (https://antigravity.google/cli/install.sh) checks it against its release
- * manifest. Keys are `<platform>-<arch>` as Node.js names them.
+ * Google Antigravity's CLI (`agy`): Google's release for each platform,
+ * checked against its SHA-512 before it is used, as Google's installers
+ * (https://antigravity.google/cli/install.sh and install.ps1) check it
+ * against their release manifest. For Linux and macOS it is an archive that
+ * holds the program as `antigravity`, for Windows the program itself. Keys
+ * are `<platform>-<arch>` as Node.js names them.
  *
  * The Linux archives' SHA-512 are those Google's release manifests gave for
  * 1.5.16. The manifests had moved on to 1.5.18 when the macOS archives were
  * pinned, so theirs were computed from Google's bucket (each download's MD5
- * matching the bucket's own) on 26 November 2026.
+ * matching the bucket's own) on 26 November 2026. The Windows programs' were
+ * computed from it on 30 December 2026: their SHA-256 are the ones the
+ * Windows Package Manager's community repository has for 1.5.16.
  *
  * The version stays below 1.5.25. Octomerge Connect turns agy's own file and
  * terminal tools off with a hook, and from 1.5.25 on agy lets a call through
@@ -95,9 +98,19 @@ export const ANTIGRAVITY = {
       url: "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.16-5250855658717184/darwin-arm/cli_mac_arm64.tar.gz",
       sha512: "33f5617dc74fea606d47b2483c6d271c850c9f3c9c55b724c664c3c0d4b82100d819fbcf55714f851765f6628d4296883ac8939b4fdeb55d5e6b9ce923135d18",
     },
+    "win32-x64": {
+      url: "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.16-5250855658717184/windows-x64/cli_windows_x64.exe",
+      sha512: "058a85911c40a0beba24d0ae4e3227ea5060388060d4746aa6b48722ff43516c16fbffe6d30e31e2c266d5b47495a7886f072cc4e0143b26eb3cd9a007578c83",
+    },
+    "win32-arm64": {
+      url: "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.16-5250855658717184/windows-arm/cli_windows_arm64.exe",
+      sha512: "a3d961732875eedc8cf9b946c542290616d41508ebc9144cb38787615f95b48ddfc9d3edd5bee06eaae061a0fa000a03c3db9efafcd046d90ec021ec4c54eea9",
+    },
   },
   downloadMB: 100,
   diskMB: 280,
+  /** Windows' programs aren't packed. */
+  windows: { downloadMB: 240, diskMB: 240 },
 } as const;
 
 /** The pinned agents by kind. */

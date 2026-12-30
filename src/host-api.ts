@@ -260,12 +260,13 @@ export type PollResponse = {
   connectorRelease?: ConnectorUpdateRelease;
 };
 
-/** `POST output`: a chunk of a turn's standard output, base64, at its byte offset; the exit with the last one. */
+/** `POST output`: a chunk of a turn's standard output, base64, at its byte offset; the exit with the last one. Its
+ * `stopped` says that the connector itself was stopped, and ended the turn with it. */
 export type OutputRequest = {
   hostId: string;
   runId: string;
   offset: number;
   data: string;
-  exit?: { code: number | null; signal?: string | null; stderrTail?: string };
+  exit?: { code: number | null; signal?: string | null; stderrTail?: string; stopped?: boolean };
 };
 export type OutputResponse = { outputBytes: number };

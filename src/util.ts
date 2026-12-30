@@ -1,6 +1,6 @@
 import { accessSync, constants } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, join } from "node:path";
+import { basename, delimiter, extname, join } from "node:path";
 import type { ConnectorEventBody } from "./protocol";
 
 // A release build replaces these (Bun.build's `define`): the published version, and the digest of what was published.
@@ -82,20 +82,40 @@ export function boundedText(value: unknown, maxChars: number): string {
 /** Folders where agent CLIs are often installed but that an agent shell's PATH may lack. */
 function extraDirs(): string[] {
   const home = homedir();
+  if (process.platform === "win32") {
+    const roaming = process.env.APPDATA || join(home, "AppData", "Roaming"), local = process.env.LOCALAPPDATA || join(home, "AppData", "Local");
+    return [join(home, ".local", "bin"), join(roaming, "npm"), join(local, "agy", "bin"), join(home, ".bun", "bin"), join(local, "Microsoft", "WinGet", "Links")];
+  }
   return [join(home, ".local", "bin"), join(home, ".claude", "local"), join(home, ".npm-global", "bin"), join(home, ".bun", "bin"), "/opt/homebrew/bin", "/usr/local/bin"];
+}
+
+/** The folders of the PATH. Windows' may stand in quotes. */
+export const pathDirs = (path = process.env.PATH ?? ""): string[] =>
+  path
+    .split(delimiter)
+    .map((dir) => (process.platform === "win32" ? dir.replace(/^"(.*)"$/, "$1") : dir))
+    .filter(Boolean);
+
+/** The program `name` in `dir`, as a shell finds it there: Windows tries PATHEXT's extensions. Undefined when there is none. */
+export function programIn(dir: string, name: string): string | undefined {
+  const path = join(dir, name);
+  if (process.platform !== "win32") return executable(path) ? path : undefined;
+  const extensions = (process.env.PATHEXT || ".COM;.EXE;.BAT;.CMD").toLowerCase().split(";").filter(Boolean);
+  if (extensions.includes(extname(name).toLowerCase())) return executable(path) ? path : undefined;
+  return extensions.map((extension) => `${path}${extension}`).find(executable);
 }
 
 /** The first of `names` found on PATH or in the usual install folders; null when none is. */
 export function locateExecutable(names: readonly string[]): string | null {
-  const dirs = [...(process.env.PATH ?? "").split(delimiter).filter(Boolean), ...extraDirs()];
+  const dirs = [...pathDirs(), ...extraDirs()];
   for (const name of names) {
-    if (name.includes("/")) {
+    if (basename(name) !== name) {
       if (executable(name)) return name;
       continue;
     }
     for (const dir of dirs) {
-      const path = join(dir, name);
-      if (executable(path)) return path;
+      const path = programIn(dir, name);
+      if (path) return path;
     }
   }
   return null;
@@ -110,12 +130,15 @@ function executable(path: string): boolean {
   }
 }
 
+/** A variable's name as the system compares it: Windows' names have no case (`Path`, `openai_api_key`). */
+const variable = (name: string) => (process.platform === "win32" ? name.toUpperCase() : name);
+
 /** The environment an agent CLI starts with: this process's, without the variables that would replace the person's own sign-in. */
 export function agentEnvironment(remove: readonly string[], add: Record<string, string> = {}): Record<string, string> {
   const env: Record<string, string> = {};
-  for (const [name, value] of Object.entries(process.env)) if (value !== undefined && !remove.includes(name)) env[name] = value;
+  for (const [name, value] of Object.entries(process.env)) if (value !== undefined && !remove.includes(variable(name)) && variable(name) !== "PATH") env[name] = value;
   // The agent CLIs find their helpers on a PATH that holds their usual install folders.
-  env.PATH = [...(env.PATH ?? "").split(delimiter).filter(Boolean), ...extraDirs()].join(delimiter);
+  env.PATH = [...pathDirs(), ...extraDirs()].join(delimiter);
   return { ...env, ...add };
 }
 

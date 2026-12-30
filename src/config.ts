@@ -1,11 +1,13 @@
 import { randomBytes } from "node:crypto";
-import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, unlinkSync, writeSync } from "node:fs";
+import { closeSync, fsyncSync, openSync, readFileSync, rmSync, unlinkSync, writeSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
+import { makePrivateFolder, privatePlace, renameFile } from "./windows";
 
 /**
  * Where Octomerge Connect keeps this computer's sign-in to Octomerge:
- * `<config dir>/connect.json`, readable by its owner only (0600), holding the
+ * `<config dir>/connect.json`, readable by its owner only (0600; on Windows
+ * by an access list, `makePrivateFolder` and `privatePlace`), holding the
  * server it signed in to, the token, the agent host it registered as and its
  * label. The token is never printed or logged.
  */
@@ -37,7 +39,7 @@ export function defaultConfigDir(): string {
 /** A folder named on the command line: `~/…` is the home folder even where no shell expanded it (`--config-dir=~/x`). */
 export function resolveConfigDir(value: string): string {
   if (value === "~") return homedir();
-  if (value.startsWith("~/")) return join(homedir(), value.slice(2));
+  if (value.startsWith("~/") || (process.platform === "win32" && value.startsWith("~\\"))) return join(homedir(), value.slice(2));
   return isAbsolute(value) ? value : resolve(value);
 }
 
@@ -104,21 +106,28 @@ export function readConnectConfig(dir: string): ConnectConfig | null {
 export function writeConnectConfig(dir: string, config: ConnectConfig): void {
   const path = configPath(dir);
   try {
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    makePrivateFolder(dir);
   } catch (error) {
     throw new ConfigError(`Octomerge Connect can't create ${dir}: ${(error as Error).message}`);
   }
-  const temporary = join(dir, `.${CONFIG_FILE}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`);
+  let place: ReturnType<typeof privatePlace>;
+  try {
+    place = privatePlace(dir);
+  } catch (error) {
+    throw new ConfigError(`Octomerge Connect can't save its sign-in to ${path}: ${(error as Error).message}`);
+  }
+  const temporary = join(place.folder, `.${CONFIG_FILE}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`);
   const body = `${JSON.stringify({ baseUrl: config.baseUrl, ...(config.token ? { token: config.token } : {}), ...(config.hostId ? { hostId: config.hostId } : {}), ...(config.label ? { label: config.label } : {}) }, null, 2)}\n`;
   try {
     const descriptor = openSync(temporary, "wx", 0o600);
     try {
+      place.keep(temporary);
       writeSync(descriptor, body);
       fsyncSync(descriptor);
     } finally {
       closeSync(descriptor);
     }
-    renameSync(temporary, path);
+    renameFile(temporary, path);
   } catch (error) {
     try {
       unlinkSync(temporary);
@@ -126,13 +135,15 @@ export function writeConnectConfig(dir: string, config: ConnectConfig): void {
       // It was never created.
     }
     throw new ConfigError(`Octomerge Connect can't save its sign-in to ${path}: ${(error as Error).message}`);
+  } finally {
+    place.done();
   }
 }
 
 /** Fails before a sign-in starts when its result could not be saved, so nobody approves a code for nothing. */
 export function assertConfigWritable(dir: string): void {
   try {
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    makePrivateFolder(dir);
     const probe = join(dir, `.${CONFIG_FILE}.${process.pid}.${randomBytes(4).toString("hex")}.probe`);
     closeSync(openSync(probe, "wx", 0o600));
     unlinkSync(probe);

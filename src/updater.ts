@@ -5,11 +5,9 @@ import {
   closeSync,
   existsSync,
   fsyncSync,
-  mkdirSync,
   openSync,
   readdirSync,
   readFileSync,
-  renameSync,
   rmSync,
   unlinkSync,
   writeFileSync,
@@ -20,6 +18,7 @@ import { promisify } from "node:util";
 import { gunzipSync } from "node:zlib";
 import type { ConnectorUpdateRelease } from "./host-api";
 import { CONNECTOR } from "./util";
+import { makePrivateFolder, renameFile, renameFolder, STOP_SIGNALS, WINDOWS } from "./windows";
 
 /**
  * Automatic updates for Octomerge Connect (matching otti-worker / otti-browser):
@@ -152,7 +151,7 @@ export function releaseKey(version: string, integrity: string): string {
 }
 
 function ensurePrivateDir(dir: string): void {
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  makePrivateFolder(dir);
   try {
     chmodSync(dir, 0o700);
   } catch {
@@ -173,7 +172,7 @@ function writeJsonAtomic(dir: string, filename: string, value: unknown): void {
     } finally {
       closeSync(fd);
     }
-    renameSync(temp, target);
+    renameFile(temp, target);
   } catch (error) {
     try {
       unlinkSync(temp);
@@ -249,7 +248,7 @@ export function selectBootstrapVersion(configDir: string, bootstrapVersion: stri
     const currentPath = join(dir, CURRENT_FILE);
     if (existsSync(currentPath)) {
       try {
-        renameSync(currentPath, join(dir, PREVIOUS_FILE));
+        renameFile(currentPath, join(dir, PREVIOUS_FILE));
       } catch {
         // Best-effort.
       }
@@ -397,6 +396,15 @@ async function preflightBundle(bundlePath: string, expectedVersion: string): Pro
   }
 }
 
+/** Removes a folder, or leaves it where that fails, as on Windows while another program has a file in it open. */
+function removeQuietly(dir: string): void {
+  try {
+    rmSync(dir, { recursive: true, force: true });
+  } catch {
+    // It is in nobody's way.
+  }
+}
+
 function pruneOldReleases(configDir: string, keepKeys: ReadonlySet<string>): void {
   const dir = releasesDir(configDir);
   let names: string[];
@@ -407,11 +415,7 @@ function pruneOldReleases(configDir: string, keepKeys: ReadonlySet<string>): voi
   }
   for (const name of names) {
     if (name.startsWith(".") || keepKeys.has(name)) continue;
-    try {
-      rmSync(join(dir, name), { recursive: true, force: true });
-    } catch {
-      // Best-effort cleanup.
-    }
+    removeQuietly(join(dir, name));
   }
 }
 
@@ -478,14 +482,14 @@ export async function stageAndActivateRelease(
 
       if (existsSync(finalDir)) {
         const aside = join(store, `.old-${process.pid}-${randomBytes(4).toString("hex")}`);
-        renameSync(finalDir, aside);
-        renameSync(staging, finalDir);
-        rmSync(aside, { recursive: true, force: true });
+        await renameFolder(finalDir, aside);
+        await renameFolder(staging, finalDir);
+        removeQuietly(aside);
       } else {
-        renameSync(staging, finalDir);
+        await renameFolder(staging, finalDir);
       }
     } catch (error) {
-      rmSync(staging, { recursive: true, force: true });
+      removeQuietly(staging);
       throw error;
     }
     entrypoint = verifyInstalledRelease(configDir, record);
@@ -516,7 +520,9 @@ export async function stageAndActivateRelease(
  * Thin launcher loop for `otti-connect start` when automatic updates are
  * enabled: spawns the selected release (or bootstrap) as a child with
  * `OTTI_CONNECT_UPDATE_CHILD=1`, forwards signals, and restarts immediately
- * whenever the child exits with code 75 after staging an update.
+ * whenever the child exits with code 75 after staging an update. On Windows
+ * the console tells the child itself of Ctrl+C and of its window closing, and
+ * a signal from here would end it at once: the launcher only waits for it.
  */
 export async function runUpdaterLauncher(configDir: string, argv: readonly string[]): Promise<number> {
   selectBootstrapVersion(configDir, CONNECTOR.version);
@@ -533,22 +539,23 @@ export async function runUpdaterLauncher(configDir: string, argv: readonly strin
         windowsHide: true,
       });
       const forward = (signal: NodeJS.Signals) => {
+        if (WINDOWS) return;
         try {
           child.kill(signal);
         } catch {
           // Already exited.
         }
       };
-      process.on("SIGINT", forward);
-      process.on("SIGTERM", forward);
+      for (const signal of STOP_SIGNALS) process.on(signal, forward);
+      const done = () => {
+        for (const signal of STOP_SIGNALS) process.off(signal, forward);
+      };
       child.on("error", (error) => {
-        process.off("SIGINT", forward);
-        process.off("SIGTERM", forward);
+        done();
         reject(error);
       });
       child.on("exit", (code, signal) => {
-        process.off("SIGINT", forward);
-        process.off("SIGTERM", forward);
+        done();
         resolve({ code, signal });
       });
     });

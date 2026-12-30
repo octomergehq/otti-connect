@@ -1,8 +1,9 @@
-import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
-import { delimiter, join } from "node:path";
+import { basename, join } from "node:path";
 import type { AgentKind } from "../protocol";
+import { pathDirs, programIn } from "../util";
 import { ANTIGRAVITY, CLAUDE_CODE, CODEX, PINNED_AGENTS } from "../versions";
 import { lockDigest } from "./locks";
 
@@ -65,6 +66,9 @@ export function musl(): boolean {
   return muslCache;
 }
 
+/** The systems Octomerge Connect runs agents on, by Node.js's names. */
+const SYSTEMS: readonly string[] = ["linux", "darwin", "win32"];
+
 /** This computer. */
 export function currentTarget(): Target {
   return { os: process.platform, arch: process.arch, libc: process.platform === "linux" ? (musl() ? "musl" : "glibc") : null };
@@ -87,20 +91,20 @@ export function sameTarget(a: Target, b: Target): boolean {
 
 /**
  * A platform named on the command line, as Docker names platforms or as
- * Node.js does: `linux/arm64`, `linux/amd64`, `darwin-arm64`. Linux is glibc
- * unless the name ends in `musl` (`linux/arm64/musl`).
+ * Node.js does: `linux/arm64`, `linux/amd64`, `darwin-arm64`, `windows/amd64`.
+ * Linux is glibc unless the name ends in `musl` (`linux/arm64/musl`).
  */
 export function parseTarget(value: string): Target | null {
   const parts = value.trim().toLowerCase().split(/[/-]/).filter(Boolean);
-  const os = parts[0] === "macos" ? "darwin" : parts[0];
+  const os = parts[0] === "macos" ? "darwin" : parts[0] === "windows" ? "win32" : parts[0];
   const arch = ({ amd64: "x64", x86_64: "x64", x64: "x64", arm64: "arm64", aarch64: "arm64" } as Record<string, string>)[parts[1] ?? ""];
-  if ((os !== "linux" && os !== "darwin") || !arch) return null;
+  if (!os || !SYSTEMS.includes(os) || !arch) return null;
   const rest = parts.slice(2).filter((part) => part !== "v8");
   if (rest.length > 1 || (rest[0] && rest[0] !== "musl" && rest[0] !== "glibc") || (rest[0] && os !== "linux")) return null;
   return { os, arch, libc: os === "linux" ? (rest[0] === "musl" ? "musl" : "glibc") : null };
 }
 
-/** Antigravity's archive for a platform, when Octomerge Connect pins one for it. */
+/** Antigravity's release for a platform, when Octomerge Connect pins one for it. */
 export function antigravityArchive(target: Target = currentTarget()): { url: string; sha512: string } | undefined {
   if (target.libc === "musl") return undefined;
   return (ANTIGRAVITY.archives as Record<string, { url: string; sha512: string }>)[`${target.os}-${target.arch}`];
@@ -109,12 +113,17 @@ export function antigravityArchive(target: Target = currentTarget()): { url: str
 /** Why Octomerge Connect has no build of the agent for a platform; undefined when it has one. */
 export function unsupportedReason(kind: AgentKind, target: Target = currentTarget()): string | undefined {
   const version = PINNED_AGENTS[kind].version;
-  if (target.os === "win32") return `Octomerge Connect doesn't run ${AGENT_NAMES[kind]} on Windows yet: run Octomerge Connect in WSL, where it works as on Linux.`;
-  if ((target.os !== "linux" && target.os !== "darwin") || (target.arch !== "x64" && target.arch !== "arm64"))
+  if (!SYSTEMS.includes(target.os) || (target.arch !== "x64" && target.arch !== "arm64"))
     return `${AGENT_NAMES[kind]} ${version} has no build for ${targetLabel(target)} that Octomerge Connect can install.`;
   if (kind === "antigravity" && !antigravityArchive(target))
     return `Google publishes no build of ${AGENT_NAMES[kind]} ${version} for ${targetLabel(target)} that Octomerge Connect pins.`;
   return undefined;
+}
+
+/** About what an install of the agent downloads and takes on disk for a platform, in MB. */
+export function installSize(kind: AgentKind, target: Target = currentTarget()): { downloadMB: number; diskMB: number } {
+  const pin = PINNED_AGENTS[kind];
+  return target.os === "win32" && "windows" in pin ? pin.windows : pin;
 }
 
 // ---------------------------------------------------------------------------
@@ -204,6 +213,11 @@ export function codexLauncher(folder: string): string {
   return join(folder, "node_modules", "@openai", "codex", "bin", "codex.js");
 }
 
+/** The file of Antigravity's program in an install for a platform. */
+export function agyFile(folder: string, target: Target = currentTarget()): string {
+  return join(folder, target.os === "win32" ? "agy.exe" : "agy");
+}
+
 /** Codex's program for a platform in an install (its platform package's `vendor/<target triple>/bin/codex`), or null. */
 export function codexBinary(folder: string, target: Target = currentTarget()): string | null {
   const vendor = join(folder, "node_modules", "@openai", `codex-${target.os}-${target.arch}`, "vendor");
@@ -240,35 +254,40 @@ export function pinnedProgram(kind: AgentKind, dir = agentsDir(), target: Target
       return build ? { file: build, args: [], path: build } : null;
     }
     case "codex": {
-      // Codex's own launcher, run with this Node.js.
+      // Codex's own launcher, run with this Node.js. On Windows a person runs the program itself: a terminal there may
+      // refuse npm's own launchers.
       const launcher = codexLauncher(folder);
-      return existsSync(launcher) ? { file: process.execPath, args: [launcher], path: join(folder, "node_modules", ".bin", "codex") } : null;
+      const path = target.os === "win32" ? codexBinary(folder, target) : join(folder, "node_modules", ".bin", "codex");
+      return existsSync(launcher) && path ? { file: process.execPath, args: [launcher], path } : null;
     }
     case "antigravity": {
-      const agy = join(folder, "agy");
-      return asInstalled(folder, "agy") ? { file: agy, args: [], path: agy } : null;
+      const agy = agyFile(folder, target);
+      return asInstalled(folder, basename(agy)) ? { file: agy, args: [], path: agy } : null;
     }
   }
 }
 
 /** The person's own program `name` on the PATH, when there is one. */
 export function onPath(name: string): string | null {
-  for (const dir of (process.env.PATH ?? "").split(delimiter).filter(Boolean)) {
-    const path = join(dir, name);
-    try {
-      accessSync(path, constants.X_OK);
-      return path;
-    } catch {
-      // Not here.
-    }
+  for (const dir of pathDirs()) {
+    const path = programIn(dir, name);
+    if (path) return path;
   }
   return null;
 }
 
-/** A path as a person types it in a shell: `~/…` under the home folder, quoted where the shell needs it. */
+/** Where a person types an agent's command: Windows' has two, and `shellPath` writes a path as PowerShell reads it. */
+export const TERMINAL = process.platform === "win32" ? "PowerShell" : "a terminal";
+
+/** What a path may hold to be typed as it is. */
+const PLAIN_PATH = process.platform === "win32" ? /^[\p{L}\p{N}_.:\\/@-]*$/u : /^[A-Za-z0-9_./@%+=:,-]*$/;
+
+/** A path as a person types it in a shell: `~/…` under the home folder, quoted where the shell needs it. On Windows it is
+ * whole, since cmd knows no `~`, and quoted as PowerShell reads it. */
 export function shellPath(path: string): string {
+  if (process.platform === "win32") return PLAIN_PATH.test(path) ? path : `'${path.replace(/'/g, "''")}'`;
   const home = homedir();
-  const quote = (text: string) => (/^[A-Za-z0-9_./@%+=:,-]*$/.test(text) ? text : `'${text.replace(/'/g, `'\\''`)}'`);
+  const quote = (text: string) => (PLAIN_PATH.test(text) ? text : `'${text.replace(/'/g, `'\\''`)}'`);
   if (home && home !== "/" && path.startsWith(`${home}/`)) return `~/${quote(path.slice(home.length + 1))}`;
   return quote(path);
 }
@@ -281,5 +300,7 @@ export function shellPath(path: string): string {
 export function agentCommand(kind: AgentKind, args: string, program: Program | null): string {
   const name = COMMAND_NAMES[kind];
   if (onPath(name) || !program) return `${name} ${args}`;
-  return `${shellPath(program.path)} ${args}`;
+  const path = shellPath(program.path);
+  // PowerShell takes a quoted path for a text, unless it is told to run it.
+  return `${process.platform === "win32" && path.startsWith("'") ? "& " : ""}${path} ${args}`;
 }

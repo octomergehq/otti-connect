@@ -26,6 +26,7 @@ import { isEarlierFormatToken, revokeSignIn, swapEarlierFormat } from "./signin"
 import { runTurn } from "./turn";
 import { isUpdateChild, resolveUpdatePolicy, runUpdaterLauncher } from "./updater";
 import { CONNECTOR } from "./util";
+import { STOP_SIGNALS, WINDOWS } from "./windows";
 
 /**
  * otti-connect: runs the person's own signed-in coding agents (Claude Code,
@@ -159,7 +160,8 @@ function parseArgs(args: readonly string[]): Options {
   if ((values.platform !== undefined || values.binDir !== undefined) && command !== "install")
     throw new UsageError(`${values.platform !== undefined ? "--platform" : "--bin-dir"} goes with \`${CONNECTOR.name} install\`.`);
   const platform = values.platform !== undefined ? parseTarget(values.platform) : undefined;
-  if (platform === null) throw new UsageError(`--platform ${values.platform} isn't a platform Octomerge Connect installs agents for: linux/amd64, linux/arm64, darwin/amd64 or darwin/arm64.`);
+  if (platform === null) throw new UsageError(`--platform ${values.platform} isn't a platform Octomerge Connect installs agents for: linux/amd64, linux/arm64, darwin/amd64, darwin/arm64, windows/amd64 or windows/arm64.`);
+  if (values.binDir !== undefined && WINDOWS) throw new UsageError("--bin-dir isn't for Windows, where only administrators can make links.");
   const configDir = values.configDir !== undefined ? resolveConfigDir(values.configDir) : defaultConfigDir();
   const fromEnv = process.env.OTTI_CONNECT_AGENTS_DIR;
   return {
@@ -199,13 +201,11 @@ async function installStoppable(options: Omit<InstallOptions, "signal" | "say">)
     say("\nStopping the install …");
     controller.abort();
   };
-  process.on("SIGINT", onSignal);
-  process.on("SIGTERM", onSignal);
+  for (const signal of STOP_SIGNALS) process.on(signal, onSignal);
   try {
     return { outcomes: await installAgents({ ...options, say, signal: controller.signal }), stopped };
   } finally {
-    process.off("SIGINT", onSignal);
-    process.off("SIGTERM", onSignal);
+    for (const signal of STOP_SIGNALS) process.off(signal, onSignal);
   }
 }
 
@@ -227,7 +227,7 @@ async function start(options: Options): Promise<number> {
   try {
     // A sign-in that can't be saved fails here, before anybody approves a code.
     if (!saved?.token) assertConfigWritable(options.configDir);
-    say(`Octomerge Connect ${CONNECTOR.version} on ${process.platform} ${process.arch}, for ${baseUrl}`);
+    say(`Octomerge Connect ${CONNECTOR.version} on ${targetLabel(currentTarget())}, for ${baseUrl}`);
     // A sign-in of Octomerge's earlier format is swapped for the current one, once the server issues it (signin.ts).
     let token = saved?.token;
     if (saved && token && isEarlierFormatToken(token)) {
@@ -274,7 +274,7 @@ async function start(options: Options): Promise<number> {
 
 async function status(options: Options): Promise<number> {
   const saved = readConnectConfig(options.configDir);
-  say(`Octomerge Connect ${CONNECTOR.version} (connector protocol ${PROTOCOL_VERSION}, agent host API ${HOST_API_VERSION}) on ${process.platform} ${process.arch}`);
+  say(`Octomerge Connect ${CONNECTOR.version} (connector protocol ${PROTOCOL_VERSION}, agent host API ${HOST_API_VERSION}) on ${targetLabel(currentTarget())}`);
   const holder = lockHolder(options.configDir);
   if (saved?.token)
     say(
@@ -346,10 +346,6 @@ async function main(): Promise<number> {
     if (!(error instanceof UsageError || error instanceof ConfigError)) throw error;
     process.stderr.write(`${CONNECTOR.name}: ${error.message}\n\n${USAGE}\n`);
     return 64;
-  }
-  if (process.platform === "win32" && options.command !== "help" && options.command !== "version") {
-    process.stderr.write(`${CONNECTOR.name}: Octomerge Connect doesn't run on Windows yet. Run it in WSL (the Windows Subsystem for Linux), where it works as on Linux.\n`);
-    return 1;
   }
   // The agents folder of this process and of the turns it starts.
   process.env.OTTI_CONNECT_AGENTS_DIR = options.agentsDir;

@@ -7,10 +7,11 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { OWN_CALL_INPUT_MAX, OWN_CALL_OUTPUT_MAX, type ImageData, type ToolResultMessage } from "../protocol";
 import { agentEnvironment, boundedValue, locateExecutable, storableText, textWithImageNote } from "../util";
-import { type AgentFactory, endedTurn, mcpContent, UNANSWERED } from "./agent";
+import { type AgentFactory, endedTurn, mcpContent, programExit, UNANSWERED } from "./agent";
 import { antigravityTools } from "./gemini-schema";
 import type { ANTIGRAVITY } from "../versions";
-import { agentCommand, pinnedProgram, type Program } from "./pinned";
+import { agentCommand, pinnedProgram, type Program, TERMINAL } from "./pinned";
+import { WINDOWS } from "../windows";
 
 /**
  * Google Antigravity's CLI as `agy acp`, the Agent Client Protocol server
@@ -19,9 +20,9 @@ import { agentCommand, pinnedProgram, type Program } from "./pinned";
  * loopback interface behind a token only this process and the CLI know
  * (`mcp_octomerge_*` to the CLI). The conversation's files are not on this
  * machine: a PreToolUse hook in the CLI's empty working folder denies its own
- * file and terminal tools. The `agy` is Octomerge Connect's pinned install in the
- * agents folder (src/install.ts); OTTI_CONNECT_AGY names another, for
- * development and tests.
+ * file and terminal tools (`denyOwnTools`). The `agy` is Octomerge Connect's
+ * pinned install in the agents folder (src/install.ts); OTTI_CONNECT_AGY
+ * names another, for development and tests.
  */
 
 /** Variables that would replace the person's own Google sign-in. */
@@ -29,11 +30,17 @@ export const AGY_REMOVED_ENV = ["GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GEMI
 /** Octomerge Connect's copy of agy stays at the version Octomerge tested: agy otherwise replaces itself with the newest one
  * in the background, as when it lists its models. agy 1.5.16 takes only `true` for that, not `1`. */
 export const AGY_ADDED_ENV = { AGY_CLI_DISABLE_AUTO_UPDATE: "true" };
-/** The version whose hooks were tried (`denyOwnTools`). A new pin fails the typecheck here until they were tried with it too:
- * the hook as it is, missing, broken and too slow, each with a call that runs a command and one that writes a file. */
+/** The version whose hooks were tried (`denyOwnTools`). A new pin fails the typecheck here until they were tried with it too,
+ * on macOS, Linux and Windows: the hook as it is, missing, broken and too slow, each with a call that runs a command and one
+ * that writes a file. */
 export const HOOKS_TRIED_WITH: typeof ANTIGRAVITY.version = "1.5.16";
-/** agy's own file and terminal tools (1.5.16), denied by the workspace's hook. */
-const OWN_FILE_TOOLS = "^(run_command|read_file|edit_file|write_file|manage_task|run_workflow|view_file|write_to_file|replace_file_content|multi_replace_file_content|list_dir|find_by_name|grep_search)$";
+/** agy's own file and terminal tools (1.5.16), denied by the workspace's hook, and its tools that start other agents. */
+const OWN_FILE_TOOLS = "^(run_command|read_file|edit_file|write_file|manage_task|run_workflow|view_file|write_to_file|replace_file_content|multi_replace_file_content|list_dir|find_by_name|grep_search|invoke_subagent|swarm)$";
+/** On Windows, the variable that tells the hook which Node.js to run on. */
+const HOOK_NODE = "OTTI_CONNECT_NODE";
+/** What the hook's script exits with to allow a call, and to deny an agent a workspace of its own. It denies with anything
+ * else, whatever that comes from. */
+const ALLOWED = 42, NO_COPY = 43;
 
 type Input = { text: string; images: readonly ImageData[] };
 type Request = { kind: "initialize" | "session" | "resume" | "prompt" } | { kind: "config"; configId: string; value: string; next: string[] };
@@ -84,10 +91,7 @@ export function locateAgy(): Program | null {
   return pinnedProgram("antigravity");
 }
 
-/**
- * Quotes one argv token for `sh -c`, which runs a hook's `command`: Octomerge
- * Connect runs on macOS and Linux only (main.ts refuses Windows).
- */
+/** Quotes one argv token for `sh -c`, which runs a hook's `command` on macOS and Linux. */
 function shellQuote(value: string): string {
   return `'${value.replace(/'/g, "'\\''")}'`;
 }
@@ -106,37 +110,46 @@ function shellQuote(value: string): string {
  * the real path of that folder. Anything else, a malformed input included, is
  * denied.
  *
- * So is a call whose hook fails. The shell that runs the hook allows only what
- * the script allows, whatever becomes of the script: an upgrade of Node.js may
- * take the one this runs on from disk during a turn. And agy itself denies the
- * call when a hook exits with an error, prints something else or runs out of
- * time, up to 1.5.24: Octomerge Connect stays below 1.5.25 for that
- * (HOOKS_TRIED_WITH).
+ * A subagent has the hooks of the workspace it works in: it may use this one,
+ * not a copy, which would have none.
+ *
+ * So is a call whose hook fails. The shell that runs the hook gives the answer
+ * and allows only on the script's own exit code for it, whatever becomes of
+ * the script: an upgrade of Node.js may take the one this runs on from disk
+ * during a turn. And agy itself denies the call when a hook exits with an
+ * error, prints something else or runs out of time, up to 1.5.24: Octomerge
+ * Connect stays below 1.5.25 for that (HOOKS_TRIED_WITH).
+ *
+ * agy runs the hook's `command` with `sh -c`, and on Windows with `cmd /c` in
+ * the folder of its hooks.json. There the command is only the name of a batch
+ * file beside it, so that nothing in a path (a space, `&`, `%`) can be read as
+ * cmd's own: the file gets the path of Node.js from a variable and its own
+ * from cmd.
  */
 export function denyOwnTools(cwd: string): void {
   const reason = "On this machine your own file and terminal tools are turned off: the files and commands of this conversation are on its worker. Use the tools of the MCP server octomerge instead (mcp_octomerge_shell, mcp_octomerge_read, mcp_octomerge_write, mcp_octomerge_edit, mcp_octomerge_grep, mcp_octomerge_find, mcp_octomerge_ls). Local read_file is allowed only for Antigravity's own .system_generated/steps/ spill files of this conversation.";
+  const allow = JSON.stringify({ decision: "allow" });
   const deny = JSON.stringify({ decision: "deny", reason });
+  const denyCopy = JSON.stringify({ decision: "deny", reason: 'On this machine another agent works in your own workspace: call it again without a workspace of its own ("inherit").' });
   const agentsDir = join(cwd, ".agents");
   const hookScript = join(agentsDir, "octomerge-hook.mjs");
   mkdirSync(agentsDir, { recursive: true });
   writeFileSync(hookScript, [
     'import { readFileSync, realpathSync, statSync } from "node:fs";',
     'import { isAbsolute, relative, resolve, sep } from "node:path";',
-    `const DENY = ${JSON.stringify(deny)};`,
+    `const ALLOWED = ${ALLOWED}, NO_COPY = ${NO_COPY}, DENIED = 1;`,
     "function spillFile(requested, spillRoot) {",
     '  if (!requested || !isAbsolute(requested) || requested.split(/[\\\\/]+/).includes("..")) return false;',
+    "  // Looking up a network path signs in to the computer it names: only a path on a drive is looked up.",
+    '  if (process.platform === "win32" && !/^[a-z]:[\\\\/]/i.test(requested)) return false;',
     "  const target = realpathSync.native(requested);",
     "  if (!statSync(target).isFile()) return false;",
     "  const rel = relative(spillRoot, target);",
     '  return !!rel && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);',
     "}",
-    "function allowSpillRead(input) {",
-    '  const name = input?.toolCall?.name;',
+    "function allowSpillRead(name, args, artifactDir) {",
     '  if (name !== "read_file" && name !== "view_file") return false;',
-    '  const artifactDir = input?.artifactDirectoryPath;',
-    '  const args = input?.toolCall?.args;',
     '  if (typeof artifactDir !== "string" || !artifactDir || !isAbsolute(artifactDir)) return false;',
-    '  if (!args || typeof args !== "object" || Array.isArray(args)) return false;',
     "  const paths = [];",
     "  for (const [key, value] of Object.entries(args)) {",
     '    if (value !== null && typeof value === "object") return false;',
@@ -150,18 +163,45 @@ export function denyOwnTools(cwd: string): void {
     "    return false;",
     "  }",
     "}",
-    "let allowed = false;",
+    "function decide(input) {",
+    "  const name = input?.toolCall?.name, args = input?.toolCall?.args ?? {};",
+    '  if (typeof args !== "object" || Array.isArray(args)) return DENIED;',
+    '  if (name !== "invoke_subagent" && name !== "swarm") return allowSpillRead(name, args, input?.artifactDirectoryPath) ? ALLOWED : DENIED;',
+    '  const own = (value) => !!value && typeof value === "object" && Object.entries(value).some(([key, inner]) => (/workspace/i.test(key) && inner !== "inherit" && inner !== "" && inner !== null) || own(inner));',
+    "  return own(args) ? NO_COPY : ALLOWED;",
+    "}",
+    "process.exitCode = DENIED;",
     "try {",
     '  const raw = readFileSync(0, "utf8");',
-    "  if (raw.trim()) allowed = allowSpillRead(JSON.parse(raw));",
+    "  if (raw.trim()) process.exitCode = decide(JSON.parse(raw));",
     "} catch {",
-    "  allowed = false;",
+    "  // Denied.",
     "}",
-    'process.stdout.write(`${allowed ? \'{"decision":"allow"}\' : DENY}\\n`);',
     "",
   ].join("\n"));
-  const allow = '{"decision":"allow"}';
-  const command = `answer=$(${shellQuote(process.execPath)} ${shellQuote(hookScript)}) && [ "$answer" = ${shellQuote(allow)} ] && echo ${shellQuote(allow)} || printf '%s\\n' ${shellQuote(deny)}`;
+  if (WINDOWS)
+    writeFileSync(join(agentsDir, "octomerge-hook.cmd"), [
+      "@echo off",
+      "setlocal DisableDelayedExpansion",
+      `"%${HOOK_NODE}%" "%~dp0octomerge-hook.mjs" >nul`,
+      `if errorlevel ${NO_COPY + 1} goto deny`,
+      `if errorlevel ${NO_COPY} goto copy`,
+      `if errorlevel ${ALLOWED} goto allow`,
+      ":deny",
+      `echo ${deny}`,
+      "exit /b 0",
+      ":copy",
+      `echo ${denyCopy}`,
+      "exit /b 0",
+      ":allow",
+      `echo ${allow}`,
+      "exit /b 0",
+      "",
+    ].join("\r\n"));
+  const answer = (text: string) => `printf '%s\\n' ${shellQuote(text)}`;
+  const command = WINDOWS
+    ? ".\\octomerge-hook.cmd"
+    : `${shellQuote(process.execPath)} ${shellQuote(hookScript)} >/dev/null; case $? in ${ALLOWED}) ${answer(allow)};; ${NO_COPY}) ${answer(denyCopy)};; *) ${answer(deny)};; esac`;
   writeFileSync(join(agentsDir, "hooks.json"), `${JSON.stringify({
     "octomerge-own-tools-off": {
       PreToolUse: [{ matcher: OWN_FILE_TOOLS, hooks: [{ type: "command", command, timeout: 10 }] }],
@@ -173,8 +213,9 @@ export function denyOwnTools(cwd: string): void {
  * could answer in place of the shell's own `printf`, and options could keep it from answering at all. */
 function turnEnvironment(): Record<string, string> {
   const shells = ["ENV", "BASH_ENV", "SHELLOPTS", "BASHOPTS"];
+  const added = { ...AGY_ADDED_ENV, ...(WINDOWS ? { [HOOK_NODE]: process.execPath } : {}) };
   // Bash hands a function on as a variable whose value starts with `() {`.
-  return Object.fromEntries(Object.entries(agentEnvironment(AGY_REMOVED_ENV, AGY_ADDED_ENV)).filter(([name, value]) => !shells.includes(name) && !value.startsWith("() {")));
+  return Object.fromEntries(Object.entries(agentEnvironment(AGY_REMOVED_ENV, added)).filter(([name, value]) => !shells.includes(name) && !value.startsWith("() {")));
 }
 
 export const antigravityAgent: AgentFactory = async ({ start, emit, cwd }) => {
@@ -238,7 +279,7 @@ export const antigravityAgent: AgentFactory = async ({ start, emit, cwd }) => {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const mcpServer = { type: "http", name: "octomerge", url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`, headers: [{ name: "Authorization", value: `Bearer ${token}` }] };
 
-  const child = spawn(agy.file, [...agy.args, "acp", "--dangerously-skip-permissions", "--disable-telemetry"], { cwd, env: turnEnvironment(), stdio: ["pipe", "pipe", "inherit"] });
+  const child = spawn(agy.file, [...agy.args, "acp", "--dangerously-skip-permissions", "--disable-telemetry"], { cwd, env: turnEnvironment(), stdio: ["pipe", "pipe", "inherit"], windowsHide: true });
   child.stdin.on("error", () => {});
   const send = (message: unknown) => {
     if (!child.stdin.destroyed && child.stdin.writable) child.stdin.write(`${JSON.stringify(message)}\n`);
@@ -368,7 +409,7 @@ export const antigravityAgent: AgentFactory = async ({ start, emit, cwd }) => {
         return configure(configOptions());
       case "session": {
         if (error) return end({ type: "error", code: /auth/i.test(error) ? "not_signed_in" : "agent_failed", message: /auth/i.test(error)
-          ? `Antigravity is not signed in on the computer Octomerge Connect runs on (${error}). Sign in there with \`${agentCommand("antigravity", "acp --login", agy)}\` in a terminal, then send the message again.`
+          ? `Antigravity is not signed in on the computer Octomerge Connect runs on (${error}). Sign in there with \`${agentCommand("antigravity", "acp --login", agy)}\` in ${TERMINAL}, then send the message again.`
           : `Antigravity could not start its session: ${error}` });
         const id = message.result?.sessionId;
         if (typeof id !== "string") return end({ type: "error", code: "agent_failed", message: "Antigravity started no session" });
@@ -462,9 +503,9 @@ export const antigravityAgent: AgentFactory = async ({ start, emit, cwd }) => {
       server.close();
       resolve(1);
     });
-    child.on("close", (code, signal) => {
+    void programExit(child).then((status) => {
       server.close();
-      resolve(code ?? (signal ? 1 : 0));
+      resolve(status);
     });
   });
 

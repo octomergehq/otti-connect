@@ -27,6 +27,7 @@ import {
   UPDATE_RETRY_BACKOFF_MS,
 } from "./updater";
 import { CONNECTOR } from "./util";
+import { type HeldProcess, STOP_SIGNALS, WINDOWS, WindowsHelper } from "./windows";
 
 /**
  * The agent host (PROTOCOL.md, "The agent host API"): Octomerge Connect connected
@@ -78,8 +79,9 @@ const AGENT_CHECK_MS = 3 * 60_000;
 const COMMANDS: string[] = [CHECK_AGENTS_COMMAND, INSTALL_AGENT_COMMAND, KEEP_AWAKE_COMMAND];
 /** The longest `check_agents` id taken: the server's are short, and polls report it back. */
 const MAX_CHECK_ID_LENGTH = 100;
-/** Turns run in process groups of their own, so a stop reaches what they started and Ctrl+C in the terminal reaches only Octomerge Connect. */
-const GROUPS = process.platform !== "win32";
+/** Turns run in process groups of their own, so a stop reaches what they started and Ctrl+C in the terminal reaches only
+ * Octomerge Connect. On Windows each has a job object instead (windows.ts), and a hidden console of its own. */
+const GROUPS = !WINDOWS;
 
 /** The sign-in no longer works (401). */
 class SignedOut extends Error {}
@@ -135,11 +137,17 @@ class ByteLog {
   }
 }
 
-type Exit = { code: number | null; signal: string | null; stderrTail: string };
+type Exit = { code: number | null; signal: string | null; stderrTail: string; stopped?: boolean };
 
 class Turn {
   readonly acceptedAt = Date.now();
   child?: ChildProcess;
+  /** On Windows, the job that holds the process and all it starts (it gets its first line once it is in there), and the
+   * job's end, under way or done: false when it ended with the helper that held it. */
+  held?: HeldProcess;
+  heldEnd?: Promise<boolean>;
+  /** The signal that the job's end stands for, when it was asked for while the process ran. */
+  heldSignal?: NodeJS.Signals;
   /** The process's own exit, before its output ended. */
   status?: { code: number | null; signal: string | null };
   readonly log = new ByteLog();
@@ -253,6 +261,7 @@ export class AgentHost {
   private updateInFlight: string | null = null;
   private readonly failedUpdates = new Map<string, number>();
   private readonly keepAwake: KeepAwake;
+  private readonly windows = WINDOWS ? new WindowsHelper() : null;
   /** The running turns whose conversation only waits now, as the last poll's answer named them. */
   private waiting: ReadonlySet<string> = new Set();
 
@@ -272,6 +281,7 @@ export class AgentHost {
       // The next poll takes it to the server: now, for the person who looks at it there.
       changed: () => this.repoll(),
       ...(options.keepAwake !== undefined ? { setting: options.keepAwake } : {}),
+      ...(this.windows ? { windowsHold: (reason) => this.windows!.awake(reason) } : {}),
     });
   }
 
@@ -286,9 +296,13 @@ export class AgentHost {
   /** Runs until a stop (SIGINT, SIGTERM) or trouble it can't get past; resolves with the exit status. */
   async run(): Promise<number> {
     const onSignal = (signal: NodeJS.Signals) => this.shutdown(signal);
-    process.on("SIGINT", onSignal);
-    process.on("SIGTERM", onSignal);
+    for (const signal of STOP_SIGNALS) process.on(signal, onSignal);
     try {
+      // A Windows computer where it can't end a turn with all it started runs none.
+      const able = this.windows?.start().catch((error: unknown) => {
+        throw new HostStop(`Octomerge Connect can't run agents on this computer. It ends an agent, with all that the agent started, through Windows PowerShell, and this computer doesn't let it (${(error as Error).message.replace(/\.$/, "")}).`);
+      });
+      able?.catch(() => this.stop.abort());
       // The person approves this computer while its agents are installed, which can take minutes the first time: neither
       // waits for the other. A sign-in that is denied or refused stops the install.
       let signingIn: Promise<void> | null = null;
@@ -301,6 +315,7 @@ export class AgentHost {
       }
       for (const [kind, reason] of await this.options.install(this.stop.signal)) this.failures.set(kind, reason);
       if (this.signalled) return this.signalled === "SIGINT" ? 130 : 143;
+      await able;
       await signingIn;
       this.agents = await this.detect();
       this.say(["Agents on this computer:", ...describeAgents(this.agents).map((line) => `  ${line}`)].join("\n"));
@@ -320,9 +335,9 @@ export class AgentHost {
       return 1;
     } finally {
       this.keepAwake.stop({ restarting: this.updating });
+      await this.windows?.stop();
       clearInterval(this.agentTimer);
-      process.off("SIGINT", onSignal);
-      process.off("SIGTERM", onSignal);
+      for (const signal of STOP_SIGNALS) process.off(signal, onSignal);
     }
   }
 
@@ -698,6 +713,7 @@ export class AgentHost {
     child.on("error", (error) => {
       if (!child.pid) failed(error);
     });
+    if (this.windows && child.pid) void this.hold(turn, child.pid);
     child.on("exit", (code, signal) => {
       turn.status = { code, signal };
       for (const timer of turn.timers.splice(0)) clearTimeout(timer);
@@ -708,10 +724,36 @@ export class AgentHost {
       turn.outputEnd = setTimeout(() => {
         child.stdout!.destroy();
         child.stderr!.destroy();
-        this.exited(turn, { code, signal, stderrTail: turn.stderr });
+        void this.ended(turn, code, signal);
       }, OUTPUT_END_MS);
     });
-    child.on("close", (code, signal) => this.exited(turn, { code: turn.status?.code ?? code, signal: turn.status?.signal ?? signal, stderrTail: turn.stderr }));
+    child.on("close", (code, signal) => void this.ended(turn, turn.status?.code ?? code, turn.status?.signal ?? signal));
+  }
+
+  /** On Windows, puts a turn's process into a job of its own, and only then hands it its input: until its first line it
+   * starts nothing, so everything it starts is in the job. */
+  private async hold(turn: Turn, pid: number): Promise<void> {
+    try {
+      turn.held = await this.windows!.hold(pid);
+    } catch (error) {
+      // One that exited meanwhile says itself why.
+      if (turn.status) return;
+      turn.stderr += `Octomerge Connect couldn't start the turn: ${(error as Error).message}`;
+      turn.child!.kill();
+      return;
+    }
+    if (turn.status) this.signal(turn, "SIGKILL");
+    else this.applyInputs(turn);
+  }
+
+  /** A turn's process exited and its output ended. */
+  private async ended(turn: Turn, code: number | null, signal: string | null): Promise<void> {
+    // When the helper that holds a turn on Windows ends, Windows ends the turn too, with the exit code of a success.
+    if ((await turn.heldEnd) === false && !turn.cancelled)
+      return this.exited(turn, { code: 1, signal: null, stderrTail: `${turn.stderr}\nWindows PowerShell, which Octomerge Connect holds a turn's programs with, was ended, and the turn ended with it.` });
+    // A turn that its job's end ended is reported as one that a signal ended elsewhere.
+    const how = turn.heldSignal && code !== 0 ? { code: null, signal: turn.heldSignal } : { code, signal };
+    this.exited(turn, { ...how, stderrTail: turn.stderr });
   }
 
   private output(turn: Turn, chunk: Buffer): void {
@@ -742,8 +784,9 @@ export class AgentHost {
       const seq = turn.appliedInputSeq + 1;
       const input = turn.inputs.get(seq);
       if (!input) return;
-      // A turn that stops or exited takes no more input; the server sends none once it knows.
-      if (turn.state !== "running" || !turn.child?.stdin) return;
+      // A turn that stops or exited takes no more input; the server sends none once it knows. On Windows it takes none yet
+      // until it is in its job.
+      if (turn.state !== "running" || !turn.child?.stdin || (this.windows && !turn.held)) return;
       turn.inputs.delete(seq);
       // Input after the end of input can't be written, and is counted so the server doesn't send it again and again.
       if (input.data && !turn.stdinClosed) turn.child.stdin.write(input.data);
@@ -765,6 +808,15 @@ export class AgentHost {
   private signal(turn: Turn, signal: NodeJS.Signals): void {
     const pid = turn.child?.pid;
     if (!pid) return;
+    if (turn.held) {
+      // Windows has no signals: its job ends, whichever it is.
+      if (!turn.status) turn.heldSignal ??= signal;
+      turn.heldEnd ??= turn.held.end().catch((error: unknown) => {
+        this.log(`${turn.name}: ${(error as Error).message}`);
+        return true;
+      });
+      return;
+    }
     try {
       if (GROUPS) process.kill(-pid, signal);
       else turn.child!.kill(signal);
@@ -798,7 +850,9 @@ export class AgentHost {
     if (turn.exit) return;
     clearTimeout(turn.outputEnd);
     for (const timer of turn.timers.splice(0)) clearTimeout(timer);
-    turn.exit = { code: exit.code, signal: exit.signal, stderrTail: plain(exit.stderrTail + turn.decoder.end()).slice(-STDERR_TAIL_CHARS) };
+    // The chat of a turn that this stop ended says so.
+    const stopped = this.stopping && turn.cancelled;
+    turn.exit = { code: exit.code, signal: exit.signal, stderrTail: plain(exit.stderrTail + turn.decoder.end()).slice(-STDERR_TAIL_CHARS), ...(stopped ? { stopped } : {}) };
     turn.state = "exited";
     turn.inputs.clear();
     if (turn.forgotten) return;
