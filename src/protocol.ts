@@ -114,6 +114,10 @@ export type ToolCallEvent = { type: "tool_call"; id: string; callId?: string; na
  * costs more: what ran, not what the start asked for. Absent: its standard
  * speed, or the agent doesn't tell.
  *
+ * `model` is the model that answered, by its maker's ID (`claude-opus-5-6`):
+ * what ran, where the start named an alias (`opus`) or the agent took another
+ * model. Absent when the agent doesn't tell.
+ *
  * The client adds the requests up, each counted once: an event with the input
  * and cache counts of the one before it, and at least its output, tells the
  * same request again, with all its output so far.
@@ -128,6 +132,7 @@ export type UsageEvent = {
   cacheWrite5mTokens?: number;
   cacheWrite1hTokens?: number;
   speed?: "fast";
+  model?: string;
 };
 /** The agent answered, but background work it started keeps the turn open. */
 export type WaitingEvent = { type: "waiting"; tasks: Array<{ id: string; description: string }> };

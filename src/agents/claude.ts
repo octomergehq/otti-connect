@@ -103,9 +103,11 @@ function contentText(content: unknown): string {
 /**
  * A request's tokens, as Claude's API counts them when its response starts. `input_tokens` leaves out what the request
  * read from and wrote to the prompt cache. `cache_creation` says how much of what it wrote is kept for five minutes and
- * for an hour, which cost different prices: only the response's start has it.
+ * for an hour, which cost different prices: only the response's start has it. The response also names its model: the
+ * aliases a turn asks for (`opus`) run a newer one with a newer Claude Code.
  */
-function usageOf(usage: Record<string, unknown> | undefined) {
+function usageOf(message: { model?: unknown; usage?: Record<string, unknown> } | undefined) {
+  const usage = message?.usage;
   const read = Number(usage?.cache_read_input_tokens ?? 0) || 0, written = Number(usage?.cache_creation_input_tokens ?? 0) || 0;
   const kept = usage?.cache_creation as { ephemeral_5m_input_tokens?: unknown; ephemeral_1h_input_tokens?: unknown } | null | undefined;
   return {
@@ -115,6 +117,7 @@ function usageOf(usage: Record<string, unknown> | undefined) {
     cacheWriteTokens: written,
     ...(typeof kept?.ephemeral_5m_input_tokens === "number" ? { cacheWrite5mTokens: kept.ephemeral_5m_input_tokens } : {}),
     ...(typeof kept?.ephemeral_1h_input_tokens === "number" ? { cacheWrite1hTokens: kept.ephemeral_1h_input_tokens } : {}),
+    ...(typeof message?.model === "string" && message.model ? { model: storableText(message.model) } : {}),
   };
 }
 
@@ -260,7 +263,7 @@ export const claudeAgent: AgentFactory = async ({ start, emit, cwd }) => {
         const event = message.event ?? {};
         if (event.type === "message_start") {
           working();
-          usage = usageOf(event.message?.usage);
+          usage = usageOf(event.message);
           emit({ type: "usage", ...usage });
           current = typeof event.message?.id === "string" ? event.message.id : undefined;
           refusal = undefined;
