@@ -26,7 +26,11 @@ export class SignInError extends Error {
   }
 }
 
-type DeviceStart = { requestId: string; deviceCode: string; userCode: string; verificationUri: string; verificationUriComplete: string; expiresAt: string; intervalMs: number };
+type DeviceStart = { requestId: string; deviceCode: string; userCode: string; verificationUri: string; verificationUriComplete: string; intervalMs: number };
+
+/** How long the server lets a code be approved, counted here from when it issued it. It also names the end, but by its own
+ * clock, and this computer's may be minutes or hours away from that. It answers itself that a code has expired. */
+const CODE_LASTS_MS = 10 * 60_000;
 
 const text = (value: unknown) => (typeof value === "string" ? value : undefined);
 const count = (value: unknown) => (typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined);
@@ -39,23 +43,19 @@ function deviceStart(answer: JsonAnswer): DeviceStart | null {
     userCode: text(body.userCode),
     verificationUri: text(body.verificationUri),
     verificationUriComplete: text(body.verificationUriComplete),
-    expiresAt: text(body.expiresAt),
     intervalMs: count(body.intervalMs) ?? 5_000,
   };
   if (!start.requestId || !start.deviceCode || !start.userCode || !start.verificationUri) return null;
   return {
     ...start,
     verificationUriComplete: start.verificationUriComplete ?? `${start.verificationUri}?code=${encodeURIComponent(start.userCode)}`,
-    expiresAt: start.expiresAt ?? new Date(Date.now() + 10 * 60_000).toISOString(),
   } as DeviceStart;
 }
 
 /** The approval prompt, as Octomerge's own programs print it. */
-export function renderPrompt(start: Pick<DeviceStart, "verificationUri" | "verificationUriComplete" | "userCode" | "expiresAt">): string {
+export function renderPrompt(start: Pick<DeviceStart, "verificationUri" | "verificationUriComplete" | "userCode">): string {
   const border = "─".repeat(start.userCode.length + 4);
-  const until = new Date(start.expiresAt);
-  const minutes = Math.max(1, Math.round((until.getTime() - Date.now()) / 60_000));
-  const time = Number.isNaN(until.getTime()) ? "" : `The code works until ${until.toTimeString().slice(0, 5)} (${minutes} minute${minutes === 1 ? "" : "s"}).\n`;
+  const time = `The code works until ${new Date(Date.now() + CODE_LASTS_MS).toTimeString().slice(0, 5)} (${CODE_LASTS_MS / 60_000} minutes).\n`;
   return `Approve this computer as one of your agent hosts by opening:\n${start.verificationUriComplete}\n\nOr open ${start.verificationUri} and enter this code:\n┌${border}┐\n│  ${start.userCode}  │\n└${border}┘\n${time}`;
 }
 
@@ -122,7 +122,8 @@ export async function deviceSignIn(input: { baseUrl: string; deviceName: string;
 
 /** Polls the sign-in until it is decided: the token, or that it expired (or was collected already) and needs a new code. */
 async function waitForApproval(baseUrl: string, start: DeviceStart, signal: AbortSignal): Promise<{ token: string } | "expired" | "gone"> {
-  const expiresAt = Date.parse(start.expiresAt) || Date.now() + 10 * 60_000;
+  // By a clock that nobody sets meanwhile.
+  const until = performance.now() + CODE_LASTS_MS;
   let intervalMs = start.intervalMs;
   let delayMs = intervalMs;
   let transientMs = 1_000;
@@ -130,8 +131,8 @@ async function waitForApproval(baseUrl: string, start: DeviceStart, signal: Abor
     delayMs = Math.min(MAX_RETRY_MS, Math.max(intervalMs, transientMs));
     transientMs = Math.min(MAX_RETRY_MS, transientMs * 2);
   };
-  while (Date.now() < expiresAt) {
-    await sleep(Math.min(delayMs, Math.max(0, expiresAt - Date.now())), signal);
+  while (performance.now() < until) {
+    await sleep(Math.min(delayMs, Math.max(0, until - performance.now())), signal);
     if (signal.aborted) throw new SignInError("Stopped before the sign-in was approved.", "stopped");
     let polled: JsonAnswer;
     try {
