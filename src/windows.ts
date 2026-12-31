@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join, relative } from "node:path";
+import { Worker } from "node:worker_threads";
 import { sleep } from "./http";
 import type { SystemHold } from "./keep-awake";
 
@@ -28,6 +29,69 @@ export const STOP_SIGNALS: readonly NodeJS.Signals[] = WINDOWS ? ["SIGINT", "SIG
 
 /** One of Windows' own programs, by its path under System32: never one that the PATH or the working folder offers. */
 export const systemProgram = (...path: string[]): string => join(process.env.SystemRoot || "C:\\Windows", "System32", ...path);
+
+// ---------------------------------------------------------------------------
+// The window
+// ---------------------------------------------------------------------------
+
+/** Tells a process that another one shows in a window what it prints (`runUpdaterLauncher`). */
+export const IN_WINDOW_ENV = "OTTI_CONNECT_IN_WINDOW";
+/** How long the end waits for what isn't in the window yet. */
+const PRINT_MS = 1_000;
+/** The thread that prints: it answers each text once that is in the window. */
+const PRINTER = `
+const { parentPort } = require("node:worker_threads");
+const out = new (require("node:tty").WriteStream)(1);
+parentPort.on("message", (text) => out.write(text, () => parentPort.postMessage(null)));
+`;
+
+let printer: Worker | "none" | null = null;
+let unprinted = 0;
+let allPrinted: (() => void) | null = null;
+
+/** Whether the person sees what is printed, in a terminal. */
+export const inTerminal = (): boolean => !!process.stdout.isTTY || process.env[IN_WINDOW_ENV] === "1";
+
+/**
+ * Prints for the person. Windows' own console lets no program write while something in its window is selected, and a
+ * click into the window selects. Node.js waits for that with all else that it does: the agents' turns, and the word to
+ * Octomerge, which soon takes the computer for gone. So a thread of its own prints there, and only the text waits until
+ * the selection ends.
+ */
+export function print(text: string): void {
+  if (!WINDOWS || !process.stdout.isTTY || printer === "none") {
+    process.stdout.write(text);
+    return;
+  }
+  if (!printer) {
+    printer = new Worker(PRINTER, { eval: true });
+    printer.on("message", () => {
+      if (!--unprinted) allPrinted?.();
+    });
+    // Without the thread the rest is printed from here.
+    printer.on("error", () => {
+      printer = "none";
+      unprinted = 0;
+      allPrinted?.();
+    });
+    printer.unref();
+  }
+  unprinted++;
+  printer.postMessage(text);
+}
+
+/** Resolves once all of it is printed, or after a second while a selection holds it back. This process then still ends
+ * only with its thread, once the selection does; one whose output another process prints ends at once. */
+export function printed(): Promise<void> {
+  if (!unprinted) return new Promise((resolve) => void process.stdout.write("", () => resolve()));
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, PRINT_MS);
+    allPrinted = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+  });
+}
 
 // ---------------------------------------------------------------------------
 // The helper: job objects, and keeping the computer awake

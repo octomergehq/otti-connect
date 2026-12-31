@@ -26,7 +26,7 @@ import { isEarlierFormatToken, revokeSignIn, swapEarlierFormat } from "./signin"
 import { runTurn } from "./turn";
 import { isUpdateChild, resolveUpdatePolicy, runUpdaterLauncher } from "./updater";
 import { CONNECTOR, ownSignals } from "./util";
-import { STOP_SIGNALS, WINDOWS } from "./windows";
+import { print, printed, STOP_SIGNALS, WINDOWS } from "./windows";
 
 /**
  * otti-connect: runs the person's own signed-in coding agents (Claude Code,
@@ -186,7 +186,7 @@ function baseUrlOf(options: Options, saved: string | undefined): string {
   return saved ?? DEFAULT_BASE_URL;
 }
 
-const say = (line: string) => process.stdout.write(`${line}\n`);
+const say = (line: string) => print(`${line}\n`);
 
 /**
  * Installs the agents; Ctrl+C or SIGTERM stops the install (what it began is
@@ -337,7 +337,7 @@ async function logout(options: Options): Promise<number> {
 
 /** Exits once everything written to stdout has gone out. */
 function exit(status: number): void {
-  process.stdout.write("", () => process.exit(status));
+  void printed().then(() => process.exit(status));
 }
 
 async function main(): Promise<number> {

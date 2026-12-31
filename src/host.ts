@@ -27,7 +27,7 @@ import {
   UPDATE_RETRY_BACKOFF_MS,
 } from "./updater";
 import { CONNECTOR, ownSignals } from "./util";
-import { type HeldProcess, STOP_SIGNALS, WINDOWS, WindowsHelper } from "./windows";
+import { type HeldProcess, print, STOP_SIGNALS, WINDOWS, WindowsHelper } from "./windows";
 
 /**
  * The agent host (PROTOCOL.md, "The agent host API"): Octomerge Connect connected
@@ -288,7 +288,7 @@ export class AgentHost {
   }
 
   private say(text: string): void {
-    process.stdout.write(text.endsWith("\n") ? text : `${text}\n`);
+    print(text.endsWith("\n") ? text : `${text}\n`);
   }
 
   private log(text: string): void {

@@ -340,7 +340,8 @@ holds.
   process exited and its output ended: an empty `data` when nothing is left.
   `stderrTail` is the end of its standard error (Octomerge Connect sends 4,000
   characters). Every `start` a connector accepts ends with an exit: a process
-  that couldn't start has `code: null` and the reason in `stderrTail`. One that
+  that couldn't start has `code: null` and the reason in `stderrTail`. Windows'
+  codes may go without a sign, up to 4294967295: Octomerge gives them one. One that
   the connector ended has the `signal` (on Windows, which has none, the one it
   stands for). `stopped` is true when the connector itself was stopped while
   the turn ran, and ended it: the chat says so.

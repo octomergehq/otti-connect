@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { HOST_API_CLIENT, HOST_API_PATHS } from "./host-api";
 import { answerError, type JsonAnswer, requestJson, sleep } from "./http";
-import { systemProgram } from "./windows";
+import { inTerminal, systemProgram } from "./windows";
 
 /**
  * Octomerge's device sign-in, as the client `otti-connect` (host-api.ts): it
@@ -113,7 +113,7 @@ export async function deviceSignIn(input: { baseUrl: string; deviceName: string;
     retryMs = 1_000;
     say(renderPrompt(start));
     input.prompted?.();
-    if (input.open && process.stdout.isTTY) openInBrowser(start.verificationUriComplete);
+    if (input.open && inTerminal()) openInBrowser(start.verificationUriComplete);
     const outcome = await waitForApproval(baseUrl, start, signal);
     if (typeof outcome === "object") return outcome.token;
     say(outcome === "expired" ? "The code expired before it was approved. Here is a new one." : "That sign-in can no longer be collected. Here is a new code.");

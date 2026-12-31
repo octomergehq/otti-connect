@@ -17,7 +17,7 @@ anyone can build another, for these agents or any other
 ## Run it
 
 You need [Node.js](https://nodejs.org) 18 or later, with npm, on macOS, Linux
-or Windows 11.
+or Windows 10 or later.
 
 ```sh
 npx --registry https://npm.octomerge.dev @octomerge/otti-connect@latest
@@ -335,7 +335,7 @@ start, feed and stop turns (and ask for a check of the agents now), and
 | `src/updater.ts` | Automatic updates: thin launcher, SHA-512 tarball verification, private release store and idle restart |
 | `src/signin.ts`, `src/config.ts`, `src/lock.ts` | The device sign-in and logout; `connect.json`; one process per sign-in, one installer at a time |
 | `src/http.ts` | JSON over HTTPS to Octomerge |
-| `src/windows.ts` | What Windows needs beside Node.js: a job object per turn, which ends the turn with everything it started, and keeping the computer awake, through Windows PowerShell; folders only the person can open |
+| `src/windows.ts` | What Windows needs beside Node.js: a job object per turn, which ends the turn with everything it started, and keeping the computer awake, through Windows PowerShell; folders only the person can open; printing while something in the window is selected |
 | `src/turn.ts` | One turn: reads the client's lines, starts the agent, writes the events |
 | `src/agents/pinned.ts` | Where the installed agents and their programs are |
 | `src/agents/report.ts` | What Octomerge Connect reports about each agent: installed, version, signed in |

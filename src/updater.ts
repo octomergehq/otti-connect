@@ -19,7 +19,7 @@ import { gunzipSync } from "node:zlib";
 import { ConfigError } from "./config";
 import type { ConnectorUpdateRelease } from "./host-api";
 import { CONNECTOR } from "./util";
-import { makePrivateFolder, renameFile, renameFolder, STOP_SIGNALS, WINDOWS } from "./windows";
+import { IN_WINDOW_ENV, makePrivateFolder, print, renameFile, renameFolder, STOP_SIGNALS, WINDOWS } from "./windows";
 
 /**
  * Automatic updates for Octomerge Connect (matching otti-worker / otti-browser):
@@ -66,6 +66,7 @@ const MAX_TARBALL_BYTES = 10 * 1024 * 1024;
 const DOWNLOAD_TIMEOUT_MS = 60_000;
 const PREFLIGHT_TIMEOUT_MS = 10_000;
 const RAPID_RESTART_WINDOW_MS = 10_000;
+const LAST_WORDS_MS = 1_000;
 const FORBIDDEN_MANIFEST_FIELDS = ["dependencies", "optionalDependencies", "peerDependencies", "bundleDependencies", "bundledDependencies", "scripts"] as const;
 
 const execFileAsync = promisify(execFile);
@@ -527,7 +528,9 @@ export async function stageAndActivateRelease(
  * `OTTI_CONNECT_UPDATE_CHILD=1`, forwards signals, and restarts immediately
  * whenever the child exits with code 75 after staging an update. On Windows
  * the console tells the child itself of Ctrl+C and of its window closing, and
- * a signal from here would end it at once: the launcher only waits for it.
+ * a signal from here would end it at once: the launcher only waits for it. It
+ * also prints there what the child writes, so that a selection in the window,
+ * which holds back who prints, keeps no child from ending (`print`).
  */
 export async function runUpdaterLauncher(configDir: string, argv: readonly string[]): Promise<number> {
   selectBootstrapVersion(configDir, CONNECTOR.version);
@@ -538,11 +541,13 @@ export async function runUpdaterLauncher(configDir: string, argv: readonly strin
     const entrypoint = staged ? staged.entrypoint : process.argv[1]!;
     const activeKey = staged ? staged.record.key : `bootstrap:${CONNECTOR.version}`;
     const result = await new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve, reject) => {
+      const inWindow = WINDOWS && !!process.stdout.isTTY;
       const child = spawn(process.execPath, [entrypoint, ...args], {
-        stdio: "inherit",
-        env: { ...process.env, [UPDATE_CHILD_ENV]: "1" },
+        stdio: ["inherit", inWindow ? "pipe" : "inherit", inWindow && process.stderr.isTTY ? "pipe" : "inherit"],
+        env: { ...process.env, [UPDATE_CHILD_ENV]: "1", ...(inWindow ? { [IN_WINDOW_ENV]: "1" } : {}) },
         windowsHide: true,
       });
+      for (const output of [child.stdout, child.stderr]) output?.setEncoding("utf8").on("data", print);
       const forward = (signal: NodeJS.Signals) => {
         if (WINDOWS) return;
         try {
@@ -561,8 +566,11 @@ export async function runUpdaterLauncher(configDir: string, argv: readonly strin
       });
       child.on("exit", (code, signal) => {
         done();
-        resolve({ code, signal });
+        // Its last words may still be on their way.
+        if (inWindow) setTimeout(() => resolve({ code, signal }), LAST_WORDS_MS);
+        else resolve({ code, signal });
       });
+      child.on("close", (code, signal) => resolve({ code, signal }));
     });
 
     if (result.signal) {
