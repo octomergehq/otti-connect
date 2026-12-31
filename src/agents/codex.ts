@@ -224,6 +224,7 @@ export const codexAgent: AgentFactory = async ({ start, emit, cwd }) => {
       { kind: "turn" },
     );
   };
+  const steer = (input: Input) => request("turn/steer", { threadId: thread, expectedTurnId: turnId, input: inputItems(input) }, { kind: "steer", ...input });
   // A failure ends the turn for good; a round's end is reported each time
   // (a message after it starts another round).
   const end = (event: Parameters<typeof emit>[0]) => {
@@ -290,12 +291,15 @@ export const codexAgent: AgentFactory = async ({ start, emit, cwd }) => {
           return end({ type: "turn_end", stopReason: "error", error: `Codex could not start the turn: ${error}` });
         }
         if (typeof message.result?.turn?.id === "string") turnId = message.result.turn.id;
+        // Messages that came while the turn started join it.
+        if (turnId) for (const input of queued.splice(0)) steer(input);
         return;
       case "steer":
-        // The turn ended before the message reached it: it starts the next one.
+        // The turn ended before the message reached it: it starts the next one, or joins the one another message has just
+        // started. Never two at once: Codex makes one turn of them, which ends once, and this would wait for the second end.
         if (error) {
           queued.push({ text: kind.text, images: kind.images });
-          if (!turnId) startTurn();
+          if (turns === 0) startTurn();
         }
         return;
     }
@@ -438,13 +442,13 @@ export const codexAgent: AgentFactory = async ({ start, emit, cwd }) => {
     message(message) {
       const input = { text: message.text, images: message.images ?? [] };
       // Before the thread, or between a turn's start and its ID, the message
-      // waits: it starts the thread's next turn, at once when none runs.
+      // waits: it starts the thread's first turn, or joins the one that starts.
       if (!thread || !turnId) {
         queued.push(input);
         if (thread && turns === 0 && !failed) startTurn();
         return;
       }
-      request("turn/steer", { threadId: thread, expectedTurnId: turnId, input: inputItems(input) }, { kind: "steer", ...input });
+      steer(input);
     },
     close() {
       child.stdin.end();
