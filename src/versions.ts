@@ -25,13 +25,19 @@ const CLAUDE_AGENT_SDK = "0.3.354";
  * Claude Code, which Octomerge Connect drives through the Claude Agent SDK. The
  * SDK's version pins Claude Code's: one of the SDK's optional packages holds
  * the Claude Code build for each platform, and npm installs the one for this
- * computer. Its `opus` and `sonnet` aliases run Claude Opus 5.6 and Sonnet 5.6
- * from Claude Code 2.1.354 on.
+ * computer.
  */
 export const CLAUDE_CODE = {
   /** Claude Code's version: the build this SDK brings (its package's `claudeCodeVersion`). */
   version: "2.1.354",
   sdkVersion: CLAUDE_AGENT_SDK,
+  /**
+   * The model aliases Octomerge Connect offers, and what each runs in this
+   * build, as Octomerge shows it. Another build may run a newer model under
+   * the same alias, so check them with every new version: the SDK's
+   * `supportedModels()` names what an alias runs (`resolvedModel`).
+   */
+  models: { sonnet: "Sonnet 5.6", opus: "Opus 5.6" },
   /** The npm packages installed together, at exactly these versions. */
   packages: {
     "@anthropic-ai/claude-agent-sdk": CLAUDE_AGENT_SDK,

@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import type { AgentReport } from "../host-api";
 import type { AgentKind } from "../protocol";
 import { agentEnvironment } from "../util";
-import { PINNED_AGENTS } from "../versions";
+import { CLAUDE_CODE, PINNED_AGENTS } from "../versions";
 import { endTree, WINDOWS } from "../windows";
 import { AGENT_LABELS } from "./agent";
 import { AGY_ADDED_ENV, AGY_REMOVED_ENV, locateAgy } from "./antigravity";
@@ -34,7 +34,7 @@ export const MODELS_TIMEOUT_MS = WINDOWS ? 20_000 : 10_000;
 const OUTPUT_MAX = 65_536;
 const CODEX_CATALOG_MAX = 16 * 1024 * 1024;
 /** Claude Code's model aliases, which Octomerge offers for it. */
-const CLAUDE_MODELS = ["sonnet", "opus"];
+const CLAUDE_MODELS = Object.keys(CLAUDE_CODE.models);
 /** Codex models Octomerge Connect offers for it. */
 const CODEX_MODELS = ["gpt-6.2-sol", "gpt-6.3-astra"];
 /** Codex models it offers to an account that has OpenAI's Daybreak for them: most approved accounts don't have it for the newer CODEX_MODELS. */
