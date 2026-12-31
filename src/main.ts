@@ -25,7 +25,7 @@ import { type AgentKind, PROTOCOL_VERSION } from "./protocol";
 import { isEarlierFormatToken, revokeSignIn, swapEarlierFormat } from "./signin";
 import { runTurn } from "./turn";
 import { isUpdateChild, resolveUpdatePolicy, runUpdaterLauncher } from "./updater";
-import { CONNECTOR } from "./util";
+import { CONNECTOR, ownSignals } from "./util";
 import { STOP_SIGNALS, WINDOWS } from "./windows";
 
 /**
@@ -195,7 +195,9 @@ const say = (line: string) => process.stdout.write(`${line}\n`);
 async function installStoppable(options: Omit<InstallOptions, "signal" | "say">): Promise<{ outcomes: InstallOutcome[]; stopped: NodeJS.Signals | null }> {
   const controller = new AbortController();
   let stopped: NodeJS.Signals | null = null;
+  const own = ownSignals();
   const onSignal = (signal: NodeJS.Signals) => {
+    if (!own()) return;
     if (stopped) process.exit(signal === "SIGINT" ? 130 : 143);
     stopped = signal;
     say("\nStopping the install …");

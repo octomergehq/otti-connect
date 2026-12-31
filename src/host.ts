@@ -26,7 +26,7 @@ import {
   UPDATE_RESTART_EXIT_CODE,
   UPDATE_RETRY_BACKOFF_MS,
 } from "./updater";
-import { CONNECTOR } from "./util";
+import { CONNECTOR, ownSignals } from "./util";
 import { type HeldProcess, STOP_SIGNALS, WINDOWS, WindowsHelper } from "./windows";
 
 /**
@@ -242,6 +242,8 @@ export class AgentHost {
   private stopping = false;
   /** The signal that stopped it (SIGINT or SIGTERM); null for a stop by trouble. */
   private signalled: NodeJS.Signals | null = null;
+  /** Whether a signal is one of its own (`ownSignals`). */
+  private readonly ownSignal = ownSignals();
   /** Stops the poll, a sign-in, the agents' install and the waits between tries. */
   private readonly stop = new AbortController();
   private pollAbort?: AbortController;
@@ -1103,6 +1105,7 @@ export class AgentHost {
   }
 
   private shutdown(signal: NodeJS.Signals): void {
+    if (!this.ownSignal()) return;
     if (this.stopping) {
       // A second Ctrl+C: at once.
       for (const turn of this.turns.values()) this.signal(turn, "SIGKILL");

@@ -254,10 +254,9 @@ export function pinnedProgram(kind: AgentKind, dir = agentsDir(), target: Target
       return build ? { file: build, args: [], path: build } : null;
     }
     case "codex": {
-      // Codex's own launcher, run with this Node.js. On Windows a person runs the program itself: a terminal there may
-      // refuse npm's own launchers.
-      const launcher = codexLauncher(folder);
-      const path = target.os === "win32" ? codexBinary(folder, target) : join(folder, "node_modules", ".bin", "codex");
+      // Codex's own launcher, run with this Node.js. A person runs the program itself: the launcher needs a Node.js on their
+      // PATH, which a computer where the desktop app brought its own may not have, and Windows' terminals may refuse it.
+      const launcher = codexLauncher(folder), path = codexBinary(folder, target);
       return existsSync(launcher) && path ? { file: process.execPath, args: [launcher], path } : null;
     }
     case "antigravity": {

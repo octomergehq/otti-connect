@@ -79,6 +79,20 @@ export function boundedText(value: unknown, maxChars: number): string {
   return typeof text === "string" ? text : "";
 }
 
+/** A signal that follows another one sooner is the same one: a terminal sends its Ctrl+C to every process of a command, and
+ * what started this one, npx or Octomerge Connect's own launcher, passes the one that it got on. */
+const SAME_SIGNAL_MS = 500;
+
+/** Tells a program of each signal that it gets whether it is one of its own, such as a person's second Ctrl+C. */
+export function ownSignals(): () => boolean {
+  let last = -Infinity;
+  return () => {
+    const now = performance.now(), own = now - last >= SAME_SIGNAL_MS;
+    if (own) last = now;
+    return own;
+  };
+}
+
 /** Folders where agent CLIs are often installed but that an agent shell's PATH may lack. */
 function extraDirs(): string[] {
   const home = homedir();

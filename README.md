@@ -148,12 +148,12 @@ an agent yourself, run Octomerge Connect's copy by its path; `otti-connect statu
 prints the exact command, such as:
 
 ```sh
-~/.otti-connect/agents/codex/0.177.3/node_modules/.bin/codex login
+~/.otti-connect/agents/codex/0.177.3/node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex login
 ~/.otti-connect/agents/antigravity/1.5.16/agy acp --login
 ~/.otti-connect/agents/claude-code/2.1.354/node_modules/@anthropic-ai/claude-agent-sdk-darwin-arm64/claude auth login
 ```
 
-(Claude Code's program sits in the Agent SDK's package for your platform:
+(Claude Code's and Codex's programs sit in a package for your platform:
 `darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`, `win32-x64`,
 `win32-arm64`. On Windows the programs end in `.exe`, and `otti-connect
 status` prints each command as PowerShell takes it.)
