@@ -579,7 +579,7 @@ export async function runUpdaterLauncher(configDir: string, argv: readonly strin
     if (result.code === UPDATE_RESTART_EXIT_CODE) {
       const next = currentStagedEntry(configDir);
       const nextKey = next ? next.record.key : activeKey;
-      const now = Date.now();
+      const now = performance.now();
       if (lastRestart && lastRestart.key === nextKey && now - lastRestart.at < RAPID_RESTART_WINDOW_MS) {
         process.stderr.write(`${CONNECTOR.name}: update restart loop detected for ${next?.record.version ?? activeKey}; stopping.\n`);
         return 1;

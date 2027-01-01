@@ -290,10 +290,10 @@ async function installOne(kind: AgentKind, options: InstallOptions, target: Targ
   // What the install needs only meanwhile: npm's cache, and a home folder for the program's first run.
   const scratch = `${temp}.scratch`;
   const size = installSize(kind, target);
-  const started = Date.now();
+  const started = performance.now();
   const progress = { text: "" };
   options.say(`Installing ${nameOf(kind)}${foreign ? ` for ${targetLabel(target)}` : ""} (a ${size.downloadMB} MB download, ${size.diskMB} MB on disk) …`);
-  const ticker = setInterval(() => options.say(`  … ${progress.text || `still installing ${AGENT_NAMES[kind]}`} (${duration(Date.now() - started)})`), TICK_MS);
+  const ticker = setInterval(() => options.say(`  … ${progress.text || `still installing ${AGENT_NAMES[kind]}`} (${duration(performance.now() - started)})`), TICK_MS);
   try {
     makeFolder(parent);
     mkdirSync(temp);
@@ -315,7 +315,7 @@ async function installOne(kind: AgentKind, options: InstallOptions, target: Targ
       await renameFolder(temp, final);
       await removeTree(aside).catch(() => {});
     } else await renameFolder(temp, final);
-    options.say(`Installed ${nameOf(kind)} (${duration(Date.now() - started)}).`);
+    options.say(`Installed ${nameOf(kind)} (${duration(performance.now() - started)}).`);
     return { kind, state: "installed", folder: final };
   } catch (error) {
     await removeTree(temp).catch(() => {});

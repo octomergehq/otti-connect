@@ -140,7 +140,7 @@ class ByteLog {
 type Exit = { code: number | null; signal: string | null; stderrTail: string; stopped?: boolean };
 
 class Turn {
-  readonly acceptedAt = Date.now();
+  readonly acceptedAt = performance.now();
   child?: ChildProcess;
   /** On Windows, the job that holds the process and all it starts (it gets its first line once it is in there), and the
    * job's end, under way or done: false when it ended with the helper that held it. */
@@ -543,7 +543,9 @@ export class AgentHost {
     const stop = () => controller.abort();
     this.stop.signal.addEventListener("abort", stop, { once: true });
     this.pollAbort = controller;
-    const started = Date.now();
+    // Waits are counted by how long this program runs: the computer's clock may be set meanwhile, by hours where Windows
+    // starts with the time that another system left it.
+    const started = performance.now();
     let answer: JsonAnswer;
     try {
       answer = await this.call(
@@ -592,7 +594,7 @@ export class AgentHost {
     }
     if (this.stopping) return;
     // An answer that came back at once and changed nothing (a server that doesn't wait): don't ask again at once.
-    const elapsed = Date.now() - started;
+    const elapsed = performance.now() - started;
     if (elapsed < 1_000 && JSON.stringify(this.progress()) === JSON.stringify(turns)) await sleep(1_000 - elapsed, this.stop.signal);
   }
 
@@ -606,7 +608,7 @@ export class AgentHost {
     }
     if (this.updateInFlight === release.version) return;
     const retryAfter = this.failedUpdates.get(release.version);
-    if (retryAfter !== undefined && Date.now() < retryAfter) return;
+    if (retryAfter !== undefined && performance.now() < retryAfter) return;
     this.updateInFlight = release.version;
     this.log(`Downloading Octomerge Connect ${release.version} …`);
     void stageAndActivateRelease(this.configDir, release, this.stop.signal)
@@ -619,7 +621,7 @@ export class AgentHost {
       })
       .catch((error: unknown) => {
         if (this.stopping) return;
-        this.failedUpdates.set(release.version, Date.now() + UPDATE_RETRY_BACKOFF_MS);
+        this.failedUpdates.set(release.version, performance.now() + UPDATE_RETRY_BACKOFF_MS);
         const message = error instanceof Error ? error.message : String(error);
         this.log(`Couldn't prepare Octomerge Connect ${release.version} (${message}); retrying in ${UPDATE_RETRY_BACKOFF_MS / 60_000} min.`);
       })
@@ -858,7 +860,7 @@ export class AgentHost {
     turn.state = "exited";
     turn.inputs.clear();
     if (turn.forgotten) return;
-    const took = duration(Date.now() - turn.acceptedAt);
+    const took = duration(performance.now() - turn.acceptedAt);
     const how = turn.cancelled
       ? "was stopped"
       : exit.code === 0
@@ -1121,8 +1123,8 @@ export class AgentHost {
 
   /** At a stop: waits a few seconds for the turns' exits to reach Octomerge, then ends what is left and says this computer is stopping. */
   private async drain(): Promise<void> {
-    const deadline = Date.now() + SHUTDOWN_MS;
-    while (this.turns.size && Date.now() < deadline) await sleep(100);
+    const deadline = performance.now() + SHUTDOWN_MS;
+    while (this.turns.size && performance.now() < deadline) await sleep(100);
     for (const turn of this.turns.values()) this.signal(turn, "SIGKILL");
     if (this.turns.size) this.log(`${this.turns.size} turn${this.turns.size === 1 ? "'s" : "s'"} end didn't reach ${this.baseUrl}.`);
     await this.close();

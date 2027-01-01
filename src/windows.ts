@@ -409,11 +409,11 @@ const OPEN_ELSEWHERE_MS = 20_000;
 
 /** Renames a folder, once no other program has a file in it open. */
 export async function renameFolder(from: string, to: string): Promise<void> {
-  for (const until = Date.now() + OPEN_ELSEWHERE_MS; ; await sleep(200))
+  for (const until = performance.now() + OPEN_ELSEWHERE_MS; ; await sleep(200))
     try {
       return renameSync(from, to);
     } catch (error) {
-      if (!openElsewhere(error) || Date.now() >= until) throw error;
+      if (!openElsewhere(error) || performance.now() >= until) throw error;
     }
 }
 
