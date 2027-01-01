@@ -26,7 +26,7 @@ import {
   UPDATE_RESTART_EXIT_CODE,
   UPDATE_RETRY_BACKOFF_MS,
 } from "./updater";
-import { CONNECTOR, ownSignals } from "./util";
+import { CONNECTOR, ownSignals, thisPlatform } from "./util";
 import { type HeldProcess, print, STOP_SIGNALS, WINDOWS, WindowsHelper } from "./windows";
 
 /**
@@ -418,7 +418,7 @@ export class AgentHost {
     const answer = await this.call(HOST_API_PATHS.register, {
       hostApi: HOST_API_VERSION,
       label: this.label,
-      platform: `${process.platform} ${process.arch}`,
+      platform: thisPlatform(),
       connector: { name: CONNECTOR.name, version: CONNECTOR.version, contentDigest: CONNECTOR.contentDigest, protocol: PROTOCOL_VERSION, commands: COMMANDS },
       agents,
     });

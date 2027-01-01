@@ -478,7 +478,11 @@ export function makePrivateFolder(dir: string): void {
   try {
     onlyForThePerson(made, "(OI)(CI)F");
   } catch (error) {
-    rmSync(made, { recursive: true, force: true });
+    try {
+      rmSync(made, { recursive: true, force: true, ...REMOVE_RETRIES });
+    } catch {
+      // A virus scanner or the Explorer still has it open. What the person needs to know is why it isn't used.
+    }
     throw error;
   }
 }

@@ -212,7 +212,8 @@ agents).
   with another system has the name already, as Windows and the Linux in it
   do, the new one gets its system's name after it (`-windows`, `-linux`,
   `-mac`).
-- `platform` (`darwin arm64`, `linux x64`, `win32 x64`, …), `connector` (`{name, version,
+- `platform` (`darwin arm64`, `linux x64`, `win32 x64`, …; in WSL with the
+  distribution's name, `linux x64 WSL Ubuntu`), `connector` (`{name, version,
   protocol, contentDigest?, commands?}`: `contentDigest` is the digest of the
   release it was built from, as in `hello`; `commands` names the optional
   commands it takes, `check_agents`, `install_agent` and `keep_awake`, and the

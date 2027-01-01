@@ -116,7 +116,7 @@ export type RegisterRequest = {
   hostApi: number;
   /** A label for the computer, as Octomerge's worker labels: letters, digits, dots, hyphens, underscores. */
   label: string;
-  /** `darwin arm64`, `linux x64`, … */
+  /** `darwin arm64`, `linux x64`, …; in WSL with the distribution: `linux x64 WSL Ubuntu`. */
   platform: string;
   connector: ConnectorInfo;
   agents: AgentReport[];

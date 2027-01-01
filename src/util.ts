@@ -79,6 +79,12 @@ export function boundedText(value: unknown, maxChars: number): string {
   return typeof text === "string" ? text : "";
 }
 
+/** This computer's system, for Octomerge. In WSL it names the distribution too: people sign an agent in in its terminal. */
+export function thisPlatform(): string {
+  const wsl = process.platform === "linux" && /^[A-Za-z0-9._-]{1,60}$/.exec(process.env.WSL_DISTRO_NAME ?? "")?.[0];
+  return `${process.platform} ${process.arch}${wsl ? ` WSL ${wsl}` : ""}`;
+}
+
 /** A signal that follows another one sooner is the same one: a terminal sends its Ctrl+C to every process of a command, and
  * what started this one, npx or Octomerge Connect's own launcher, passes the one that it got on. */
 const SAME_SIGNAL_MS = 500;
